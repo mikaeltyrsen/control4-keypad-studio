@@ -1,3 +1,9 @@
+# 0.3.1
+
+- Neutral grayscale surfaces with a subtle blue accent, replacing the green tint.
+- Remove the layout preset picker, header taglines, keypad selector icon and redundant helper sentence.
+- Preserve configured button label and indicator colors in both preview modes.
+
 # 0.3.0
 
 - Light theme with soft surfaces and fewer borders throughout the editor.

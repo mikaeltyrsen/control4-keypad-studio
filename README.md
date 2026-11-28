@@ -4,7 +4,7 @@ A first local implementation based on `reference/prototype.html`, packaged as a 
 
 ## Status
 
-Implemented: light interface with searchable dropdowns; ivory beveled keypad overview with day/night preview; drag-and-drop single/double/triple-height caps; bottom split down/up pair; two to seven independent inputs; saved button tray; independent single/double/triple/hold/hold-release/tap-release actions; entity discovery and selection; custom service/data; step dimming and volume controls; independent side/text preview colors and brightness; explicit LED-slot calibration and timed identification; live event learning; local drafts/import/export; generation and API saving of one normal automation per keypad; backup before updates; read-back and stale-edit protection.
+Implemented: neutral light interface with searchable dropdowns; ivory beveled keypad overview with day/night preview; drag-and-drop single/double/triple-height caps; bottom split down/up pair; two to seven independent inputs; saved button tray; independent single/double/triple/hold/hold-release/tap-release actions; entity discovery and selection; custom service/data; step dimming and volume controls; independent side/text preview colors and brightness; explicit LED-slot calibration and timed identification; live event learning; local drafts/import/export; generation and API saving of one normal automation per keypad; backup before updates; read-back and stale-edit protection.
 
 **The local preview is not connected to Home Assistant.** Home Assistant MCP was used for read-only research, including the real event entity, event history, device registry, installed blueprint and its existing automation. That MCP connection is not an app credential. No existing blueprint or automation was modified. The app's live API path and generated automation still need installation and hardware acceptance testing.
 
@@ -16,9 +16,9 @@ No. Studio discovers devices, edits settings, learns input events and saves a na
 
 Every dropdown has a filter at the top. Type to narrow the options, use arrow keys and Enter to choose, or Escape to cancel.
 
-Choose a preset matching your key kit, or drag single, double or triple-height buttons onto the plate. Use the grips to reorder them. The bottom down/up pair contains two independently configurable inputs. Select either half to set its actions, targets and lighting; volume and dimming actions work with single presses or repeated hold reports.
+Drag single, double or triple-height buttons onto the plate. Use the grips to reorder them. The bottom down/up pair contains two independently configurable inputs. Select either half to set its actions, targets and lighting; volume and dimming actions work with single presses or repeated hold reports.
 
-To make room for a larger cap, move another cap to the tray, then change the selected button's size. Tray pieces retain their labels, actions, wire IDs and LED settings but do not participate in the generated automation. Restore them by dragging or clicking **Place**. Presets move the previous layout into the tray. Arrow controls provide a keyboard alternative to dragging. Relearn events whenever you rearrange the actual hardware. Local drafts can be incomplete; automation generation requires a full plate and verified mappings.
+To make room for a larger cap, move another cap to the tray, then change the selected button's size. Tray pieces retain their labels, actions, wire IDs and LED settings but do not participate in the generated automation. Restore them by dragging or clicking **Place**. Arrow controls provide a keyboard alternative to dragging. Relearn events whenever you rearrange the actual hardware. Local drafts can be incomplete; automation generation requires a full plate and verified mappings.
 
 The **Day / Night** switch changes the simulated ambient lighting around the keypad so you can judge the label and indicator colors. It does not change saved colors or brightness, schedule day/night behavior, or send anything to the device. The editor remains in light mode.
 
