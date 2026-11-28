@@ -1,3 +1,7 @@
+# 0.2.1
+
+- Remove the connected-status banner; retain the connection badge and offline/disconnected notices.
+
 # 0.2.0
 
 - Ivory wallplate and beveled button faces with centered colored labels and separate side indicators. Removed numbered corner labels.
