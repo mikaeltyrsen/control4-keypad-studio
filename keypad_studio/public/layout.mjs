@@ -5,8 +5,8 @@ export const GESTURES = {
 };
 export const TYPES = {single:{name:'Single',rows:1,inputs:1},double:{name:'Double',rows:2,inputs:1},triple:{name:'Triple',rows:3,inputs:1},split:{name:'Down / up',rows:1,inputs:2}};
 export const PRESETS = {six:['single','single','single','single','single','single'],three:['double','double','double'],two:['triple','triple'],reference:['double','single','single','single','split'],seven:['single','single','single','single','single','split']};
-export const channel=()=>({slot:null,confirmed:false,watch:'',on:'#a7d95a',off:'#182312',brightness:75,offBrightness:15});
-export function newButton(id,label){return {id,label,wire:null,verified:false,actions:Object.fromEntries(Object.keys(GESTURES).map(g=>[g,{kind:'none',targets:[],data:{},step:10}])),side:channel(),text:{...channel(),on:'#4c6450',brightness:100}};}
+export const channel=()=>({watch:'',on:'#a7d95a',off:'#182312',brightness:75,offBrightness:15});
+export function newButton(id,label){return {id,label,actions:Object.fromEntries(Object.keys(GESTURES).map(g=>[g,{kind:'none',targets:[],data:{},step:10}])),side:channel(),text:{...channel(),on:'#4c6450',brightness:100}};}
 const uid=()=>globalThis.crypto.randomUUID();
 export function normalizeDraft(raw){
   const d=structuredClone(raw);
@@ -15,15 +15,37 @@ export function normalizeDraft(raw){
     d.buttons.forEach((b,i)=>b.id=`legacy-key-${i+1}`);
     d.version=2;d.layout={pieces:d.buttons.map((b,i)=>({id:`legacy-piece-${i+1}`,type:'single',buttonIds:[b.id]})),parked:[]};
   }
+  // v1/v2 attached wiring to the designed button. Migrate fitted geometry only;
+  // parked caps do not establish where a physical input lives.
+  if(d?.version===2){
+    const errors=layoutErrors(d,{legacy:true});if(errors.length)throw new Error(errors.join('\n'));
+    d.hardware={positions:{}};
+    for(const p of physicalPositions(d)){
+      const b=d.buttons.find(b=>b.id===p.buttonId);
+      d.hardware.positions[p.key]={wire:b.wire??null,verified:!!b.verified,side:{slot:b.side?.slot??null,confirmed:!!b.side?.confirmed},text:{slot:b.text?.slot??null,confirmed:!!b.text?.confirmed}};
+    }
+    d.version=3;
+  }
+  if(d?.version===3){
+    for(const b of d.buttons||[]){delete b.wire;delete b.verified;for(const n of ['side','text'])if(b[n]){delete b[n].slot;delete b[n].confirmed;}}
+  }
   const errors=layoutErrors(d);
   if(errors.length)throw new Error(errors.join('\n'));
   return d;
 }
-export function layoutErrors(d,{complete=false}={}){
-  if(d?.version!==2||!Array.isArray(d.buttons)||!Array.isArray(d.layout?.pieces)||!Array.isArray(d.layout?.parked))return ['Invalid keypad layout.'];
+export function layoutErrors(d,{complete=false,legacy=false}={}){
+  if(d?.version!==(legacy?2:3)||!Array.isArray(d.buttons)||!Array.isArray(d.layout?.pieces)||!Array.isArray(d.layout?.parked))return ['Invalid keypad layout.'];
   if(d.buttons.length>128)return ['The button tray is full (128 inputs). Export a backup before starting a new draft.'];
   const errors=[],ids=new Set(),used=new Set(),pieces=new Set();
   for(const b of d.buttons){if(!b||typeof b.id!=='string'||!b.id||ids.has(b.id))errors.push('Each input needs a unique identity.');else ids.add(b.id);}
+  if(!legacy){
+    const positions=d.hardware?.positions;
+    if(!positions||typeof positions!=='object'||Array.isArray(positions))errors.push('Missing keypad hardware map.');
+    else for(const [key,m] of Object.entries(positions)){
+      if(!ALL_POSITIONS.some(p=>p.key===key)||!m||!((m.wire===null)||(Number.isInteger(m.wire)&&m.wire>=0&&m.wire<=6))||typeof m.verified!=='boolean')errors.push('Invalid physical input mapping.');
+      for(const n of ['side','text'])if(!m?.[n]||!(m[n].slot===null||(Number.isInteger(m[n].slot)&&m[n].slot>=1&&m[n].slot<=12))||typeof m[n].confirmed!=='boolean')errors.push('Invalid physical LED mapping.');
+    }
+  }
   const active=d.layout.pieces;
   for(const p of [...active,...d.layout.parked]){
     if(!p||!TYPES[p.type]||typeof p.id!=='string'||! /^[a-zA-Z0-9_-]{1,100}$/.test(p.id)||pieces.has(p.id)){errors.push('Invalid or duplicate button piece.');continue;}
@@ -38,7 +60,41 @@ export function layoutErrors(d,{complete=false}={}){
   if(complete&&rows!==6)errors.push('Fill all six height units before saving the automation.');
   return errors;
 }
-export function activeButtons(d){return d.layout.pieces.flatMap(p=>p.buttonIds.map(id=>d.buttons.find(b=>b.id===id)));}
+const blankBinding=()=>({wire:null,verified:false,side:{slot:null,confirmed:false},text:{slot:null,confirmed:false}});
+export const ALL_POSITIONS=Object.freeze([
+  ...['single','double','triple'].flatMap(type=>Array.from({length:7-TYPES[type].rows},(_,i)=>({key:`r${i+1}h${TYPES[type].rows}`,row:i+1,rows:TYPES[type].rows,type,part:''}))),
+  ...['down','up'].map(part=>({key:`r6${part}`,row:6,rows:1,type:'split',part}))
+]);
+export function positionName(p){return p.part?`Bottom ${p.part==='down'?'left · down':'right · up'}`:`${p.rows===1?`Row ${p.row}`:`Rows ${p.row}–${p.row+p.rows-1}`} · ${TYPES[p.type].name.toLowerCase()}`;}
+export function physicalPositions(d){
+  let row=1;
+  return d.layout.pieces.flatMap(piece=>{
+    const start=piece.type==='split'?6:row;row=start+TYPES[piece.type].rows;
+    return piece.buttonIds.map((buttonId,i)=>{
+      const key=piece.type==='split'?`r6${i===0?'down':'up'}`:`r${start}h${TYPES[piece.type].rows}`;
+      return {...ALL_POSITIONS.find(p=>p.key===key),key,buttonId,pieceId:piece.id};
+    });
+  });
+}
+export function positionBinding(d,key){
+  if(!ALL_POSITIONS.some(p=>p.key===key))throw new Error('Unknown physical position.');
+  return d.hardware.positions[key]??blankBinding();
+}
+export function setPositionBinding(d,key,binding){
+  if(!ALL_POSITIONS.some(p=>p.key===key))throw new Error('Unknown physical position.');
+  d.hardware.positions[key]=binding;
+}
+export function learnPosition(d,key,wire){
+  if(!Number.isInteger(wire)||wire<0||wire>6)throw new Error('Invalid input wire.');
+  const active=physicalPositions(d);
+  if(active.some(p=>p.key===key)&&active.some(p=>p.key!==key&&positionBinding(d,p.key).verified&&positionBinding(d,p.key).wire===wire))throw new Error(`Wire ${wire} is already assigned to another fitted position.`);
+  setPositionBinding(d,key,{...positionBinding(d,key),wire,verified:true});
+}
+// Resolved read views: behavior travels with the cap; wiring stays at its destination.
+export function activeButtons(d){return physicalPositions(d).map(p=>{
+  const b=d.buttons.find(b=>b.id===p.buttonId),m=positionBinding(d,p.key);
+  return {...b,wire:m.wire,verified:m.verified,side:{...b.side,...m.side},text:{...b.text,...m.text}};
+});}
 export function usedRows(d){return d.layout.pieces.reduce((sum,p)=>sum+TYPES[p.type].rows,0);}
 export function pieceFor(d,buttonId){return [...d.layout.pieces,...d.layout.parked].find(p=>p.buttonIds.includes(buttonId));}
 // Automation variables contain only fitted inputs. Keep local spare pieces on reload.
@@ -69,6 +125,6 @@ export function editLayout(raw,op){
   const errors=layoutErrors(d);if(errors.length)throw new Error(errors.join('\n'));return d;
 }
 export function createDraft(device){
-  const d={version:2,ieee:device.ieee,name:device.name,eventEntity:device.eventEntity,buttons:[],layout:{pieces:[],parked:[]}};
+  const d={version:3,hardware:{positions:{}},ieee:device.ieee,name:device.name,eventEntity:device.eventEntity,buttons:[],layout:{pieces:[],parked:[]}};
   const result=editLayout(d,{kind:'preset',name:'six'});result.buttons.forEach((b,i)=>b.label=`Button ${i+1}`);return result;
 }

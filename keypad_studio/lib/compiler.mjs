@@ -83,9 +83,9 @@ export function compile(d, options) {
       {trigger:'event.received',target:{entity_id:d.eventEntity},options:{event_type:['led_notification_end']},id:'feedback'});
   }
   // Tray settings stay in the local draft, not in automation variables (which HA renders).
-  const savedConfig={...structuredClone(d),buttons:structuredClone(buttons),layout:{pieces:structuredClone(d.layout.pieces),parked:[]}};
-  return {id,alias:`Keypad Studio · ${d.name}`,description:`${buttons.length} physical inputs matched by raw button_id. Native counted taps avoid duplicate fast/known-tap events. Hold actions step on each hardware hold repeat. Created disabled: enable after checking the existing keypad automation.`,
-    initial_state:false,mode:'parallel',max:30,trace:{stored_traces:30},
+  const savedConfig={...structuredClone(d),buttons:structuredClone(d.buttons.filter(b=>buttons.some(active=>active.id===b.id))),layout:{pieces:structuredClone(d.layout.pieces),parked:[]}};
+  return {id,alias:`Keypad Studio · ${d.name}`,description:`${buttons.length} physical inputs matched by raw button_id. Native counted taps avoid duplicate fast/known-tap events. Hold actions step on each hardware hold repeat.`,
+    mode:'parallel',max:30,trace:{stored_traces:30},
     variables:{c4ks_config:savedConfig}, triggers,conditions:[],
     actions:[{choose:branches}, ...(ledActions.length ? [{if:[{condition:'trigger',id:'feedback'}],then:ledActions}] : [])]};
 }

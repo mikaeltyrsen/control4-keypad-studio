@@ -6,12 +6,13 @@ import {randomUUID} from 'node:crypto';
 import {HAClient} from './lib/ha.mjs';
 import {compile} from './lib/compiler.mjs';
 import {discover,eventFromState,newDraft} from './lib/model.mjs';
-import {hash,saveAutomation} from './lib/save.mjs';
+import {hash,saveAutomation,enableAutomation} from './lib/save.mjs';
 import {DraftStore,atomicJSON} from './lib/drafts.mjs';
+import {VerificationStore} from './lib/verification.mjs';
 import {normalizeDraft,activeButtons} from './public/layout.mjs';
 const root=path.dirname(fileURLToPath(import.meta.url));
 const dataDir=process.env.DATA_DIR || path.join(root,'../.data');
-const drafts=new DraftStore(dataDir);
+const drafts=new DraftStore(dataDir),verification=new VerificationStore(dataDir);
 const supervisor=!!process.env.SUPERVISOR_TOKEN;
 const token=process.env.HA_TOKEN || process.env.SUPERVISOR_TOKEN;
 const ha=token ? new HAClient({url:supervisor?'http://supervisor/core':process.env.HA_URL||'http://homeassistant.local:8123',token,supervisor}) : null;
@@ -91,6 +92,7 @@ const server=http.createServer(async(req,res)=>{
       const {ieee,wire}=await jsonBody(req);validIEEE(ieee);
       const event=observed.get(`${ieee}:${wire}`);
       if(!event)throw new Error('No live event received for this wire in this session');
+      await verification.record(ieee,wire);
       return send(res,200,{event,verified:true});
     }
     if(route==='/api/compile' && req.method==='POST') {
@@ -110,16 +112,20 @@ const server=http.createServer(async(req,res)=>{
       const d=await deviceFor(draft.ieee);
       if(draft.eventEntity!==d.eventEntity)throw new Error('The event entity does not belong to the selected keypad');
       const automation=compile(draft);
-      // Require live proof for first save; persisted mappings are accepted only for our existing automation.
+      // Require live proof, previously recorded observations, or an existing Studio automation.
       const existing=await ha.rest(`config/automation/config/${automation.id}`);
-      for(const b of activeButtons(draft)) if(!observed.has(`${draft.ieee}:${b.wire}`) && !existing?.variables?.c4ks_config?.buttons?.some(old=>old.wire===b.wire && old.verified))throw new Error(`Verify wire ${b.wire} using a live press before the first save`);
+      const proof=await verification.read(draft.ieee);
+      let prior=[];
+      if(existing?.variables?.c4ks_config){const saved=normalizeDraft(existing.variables.c4ks_config);prior=Object.values(saved.hardware.positions).filter(m=>m.verified);}
+      for(const b of activeButtons(draft))if(!proof[b.wire]&&!observed.has(`${draft.ieee}:${b.wire}`)&&!prior.some(m=>m.wire===b.wire))throw new Error(`Verify wire ${b.wire} using a live press before the first save`);
       if(saving.has(draft.ieee))throw new Error('A save for this keypad is already in progress');
       saving.add(draft.ieee);
       try {return await drafts.locked(draft.ieee,async()=>{
         drafts.check(await drafts.read(draft.ieee),body.expectedRevision);
         const result=await saveAutomation(ha,automation,{expectedHash,backup:async config=>atomic(path.join(dataDir,`${draft.ieee}-backup-${Date.now()}.json`),config)});
         const record=await drafts.write({draft,hash:result.hash});
-        return send(res,200,{...result,revision:record.revision});
+        const enabled=await enableAutomation(ha,automation.id);
+        return send(res,200,{...result,...enabled,revision:record.revision});
       });} finally {saving.delete(draft.ieee);}
     }
     if(route.startsWith('/api/'))return send(res,404,{error:'Unknown endpoint'});

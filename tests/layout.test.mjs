@@ -1,97 +1,123 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createDraft,normalizeDraft,restoreAutomation,editLayout,activeButtons,usedRows,layoutErrors,PRESETS} from '../keypad_studio/public/layout.mjs';
+import {createDraft,normalizeDraft,restoreAutomation,editLayout,activeButtons,usedRows,layoutErrors,physicalPositions,positionBinding,setPositionBinding,learnPosition,ALL_POSITIONS} from '../keypad_studio/public/layout.mjs';
 import {compile} from '../keypad_studio/lib/compiler.mjs';
 const device={ieee:'0x000fff0000000001',name:'Test keypad',eventEntity:'event.test_keypad'};
-const configured=()=>{const d=createDraft(device);d.buttons.forEach((b,i)=>{b.wire=i;b.verified=true;b.actions.single={kind:'toggle',targets:[`light.test_${i}`],data:{}};});return d;};
-function learn(d){activeButtons(d).forEach((b,i)=>{b.wire=i;b.verified=true;});return d;}
+function learn(d){physicalPositions(d).forEach((p,i)=>setPositionBinding(d,p.key,{...positionBinding(d,p.key),wire:i,verified:true}));return d;}
+const configured=()=>{const d=learn(createDraft(device));d.buttons.forEach((b,i)=>b.actions.single={kind:'toggle',targets:[`light.test_${i}`],data:{}});return d;};
+const assignLED=(d,key,name,slot)=>{const m=positionBinding(d,key);m[name]={slot,confirmed:true};setPositionBinding(d,key,m);};
 
-test('reordering preserves identities, targets, learned wires and LED settings',()=>{
+test('Relax moves to destination wire for every gesture, with colors following and slots staying put',()=>{
   const d=configured(),id=d.layout.pieces[0].id;
-  Object.assign(d.buttons[0].side,{slot:1,confirmed:true});
-  const moved=editLayout(d,{kind:'move',id,index:6});
-  assert.deepEqual(activeButtons(moved).at(-1),d.buttons[0]);
-  assert.deepEqual(d.layout.pieces[0].id,id); // no mutation of original
-  const branch=compile(moved).actions[0].choose.at(-1);
-  assert.match(branch.conditions[1].value_template,/== 0 and/);assert.deepEqual(branch.sequence[0].target.entity_id,['light.test_0']);
+  d.buttons[0].label='Relax';
+  for(const g of Object.keys(d.buttons[0].actions))d.buttons[0].actions[g]={kind:'on',targets:['light.relax'],data:{}};
+  Object.assign(d.buttons[0].side,{on:'#123456',brightness:33,watch:'light.relax'});
+  Object.assign(d.buttons[0].text,{on:'#abcdef',brightness:67});
+  assignLED(d,'r1h1','side',1);assignLED(d,'r1h1','text',2);
+  assignLED(d,'r6h1','side',11);assignLED(d,'r6h1','text',12);
+  const moved=editLayout(d,{kind:'move',id,index:6}),b=activeButtons(moved).at(-1);
+  assert.equal(b.label,'Relax');assert.equal(b.wire,5);assert.equal(b.side.slot,11);assert.equal(b.text.slot,12);
+  assert.equal(b.side.on,'#123456');assert.equal(b.side.watch,'light.relax');assert.equal(b.side.brightness,33);
+  assert.deepEqual(moved.hardware,d.hardware);assert.equal(d.layout.pieces[0].id,id);
+  const a=compile(moved),branches=a.actions[0].choose.filter(b=>b.alias.includes('Relax'));
+  assert.equal(branches.length,6);for(const branch of branches){assert.match(branch.conditions[1].value_template,/== 5 and/);assert.deepEqual(branch.sequence[0].target.entity_id,['light.relax']);}
+  assert.deepEqual(JSON.parse(a.actions[1].then.at(-2).then[0].data.payload).led_status,{buttons:[11],color:'#123456',brightness:33});
+  assert.deepEqual(JSON.parse(a.actions[1].then.at(-1).data.payload).led_status,{buttons:[12],color:'#abcdef',brightness:67});
+  const restored=editLayout(normalizeDraft(JSON.parse(JSON.stringify(moved))),{kind:'move',id,index:0});
+  assert.deepEqual(restored,d);
 });
-test('tray buttons retain settings but cannot trigger actions or paint LEDs',()=>{
-  const d=configured();Object.assign(d.buttons[0].side,{slot:1,confirmed:true});
+test('tray replacement inherits physical mapping; parked behavior is excluded from automation',()=>{
+  const d=configured();assignLED(d,'r1h1','side',1);
   let next=editLayout(d,{kind:'park',id:d.layout.pieces[0].id});next=editLayout(next,{kind:'add',type:'single',index:0});
-  const newKey=activeButtons(next)[0];newKey.wire=6;newKey.verified=true;
-  const a=compile(next);assert.equal(a.actions[0].choose.length,5);assert.equal(a.actions.length,1);
-  assert.ok(!a.variables.c4ks_config.buttons.some(b=>b.id===d.buttons[0].id));assert.equal(next.layout.parked.length,1);
-  const fresh=next.layout.pieces[0];next=editLayout(next,{kind:'park',id:fresh.id});next=editLayout(next,{kind:'restore',id:d.layout.pieces[0].id,index:0});
-  assert.deepEqual(activeButtons(next)[0],d.buttons[0]);
+  assert.equal(activeButtons(next)[0].wire,0);assert.equal(activeButtons(next)[0].side.slot,1);
+  const a=compile(next);assert.equal(a.actions[0].choose.length,5);
+  assert.ok(!a.variables.c4ks_config.buttons.some(b=>b.id===d.buttons[0].id));
+  assert.deepEqual(next.buttons[0],d.buttons[0]);
+  next=editLayout(next,{kind:'park',id:next.layout.pieces[0].id});next=editLayout(next,{kind:'restore',id:d.layout.pieces[0].id,index:0});
+  assert.deepEqual(activeButtons(next),activeButtons(d));
 });
-test('two triple-height buttons compile as exactly two independent inputs',()=>{
-  const d=learn(editLayout(configured(),{kind:'preset',name:'two'}));
-  activeButtons(d).forEach(b=>b.actions.single={kind:'on',targets:['light.test'],data:{}});
-  const a=compile(d);assert.equal(a.actions[0].choose.length,2);assert.equal(a.variables.c4ks_config.buttons.length,2);assert.equal(d.layout.parked.length,6);assert.equal(usedRows(d),6);
+test('resizing preserves behavior but never guesses a previously unseen footprint',()=>{
+  let d=configured();const b=structuredClone(d.buttons[0]);d=editLayout(d,{kind:'park',id:d.layout.pieces[1].id});d=editLayout(d,{kind:'resize',id:d.layout.pieces[0].id,type:'double'});
+  assert.deepEqual(d.buttons[0],b);assert.equal(activeButtons(d)[0].wire,null);assert.equal(activeButtons(d)[0].side.slot,null);
+  assert.equal(activeButtons(d)[1].wire,2);assert.equal(usedRows(d),6);assert.throws(()=>compile(d),/learn a physical event/);
+  learnPosition(d,'r1h2',0);const mapped=structuredClone(d.hardware);
+  d=editLayout(d,{kind:'resize',id:d.layout.pieces[0].id,type:'single'});
+  assert.equal(activeButtons(d)[0].wire,0);
+  d=editLayout(d,{kind:'resize',id:d.layout.pieces[0].id,type:'double'});
+  assert.equal(activeButtons(d)[0].verified,true);assert.deepEqual(d.hardware,mapped);assert.doesNotThrow(()=>compile(d));
 });
-test('bottom split pair has independent down/up actions including volume',()=>{
-  const d=learn(editLayout(configured(),{kind:'preset',name:'seven'}));const buttons=activeButtons(d);
+test('two triple-height buttons compile as two independent inputs',()=>{
+  const d=learn(editLayout(configured(),{kind:'preset',name:'two'}));activeButtons(d).forEach(b=>b.actions.single={kind:'on',targets:['light.test'],data:{}});
+  const a=compile(d);assert.equal(a.actions[0].choose.length,2);assert.equal(a.variables.c4ks_config.buttons.length,2);assert.equal(d.layout.parked.length,6);
+});
+test('bottom pair keeps independent wires while buttons above move',()=>{
+  let d=learn(editLayout(configured(),{kind:'preset',name:'seven'}));const buttons=activeButtons(d);
   buttons[5].actions.hold={kind:'volume_down',targets:['media_player.test'],data:{}};
   buttons[6].actions.hold={kind:'volume_up',targets:['media_player.test'],data:{}};
-  const a=compile(d);assert.equal(buttons.length,7);assert.equal(a.actions[0].choose[0].sequence[0].action,'media_player.volume_down');assert.equal(a.actions[0].choose[1].sequence[0].action,'media_player.volume_up');
+  d=editLayout(d,{kind:'move',id:d.layout.pieces[0].id,index:5});const a=compile(d);
+  assert.equal(a.actions[0].choose[0].sequence[0].action,'media_player.volume_down');assert.equal(a.actions[0].choose[1].sequence[0].action,'media_player.volume_up');
   assert.match(a.actions[0].choose[0].conditions[1].value_template,/== 5 and/);assert.match(a.actions[0].choose[1].conditions[1].value_template,/== 6 and/);
 });
-test('split pair is bottom-only and duplicate split pieces are rejected',()=>{
-  let d=editLayout(createDraft(device),{kind:'clear'});d=editLayout(d,{kind:'add',type:'split',index:0});d=editLayout(d,{kind:'add',type:'double',index:10});
-  assert.equal(d.layout.pieces.at(-1).type,'split');assert.throws(()=>editLayout(d,{kind:'move',id:d.layout.pieces.at(-1).id,index:0}),/bottom/);
+test('split pair stays bottom-only, including partially filled layouts',()=>{
+  let d=editLayout(createDraft(device),{kind:'clear'});d=editLayout(d,{kind:'add',type:'split'});d=editLayout(d,{kind:'add',type:'double'});
+  assert.equal(physicalPositions(d).at(-1).key,'r6up');assert.throws(()=>editLayout(d,{kind:'move',id:d.layout.pieces.at(-1).id,index:0}),/bottom/);
   assert.throws(()=>editLayout(d,{kind:'add',type:'split'}),/bottom/);
 });
-test('overfilled layouts reject changes atomically; partial drafts save locally but cannot compile',()=>{
+test('overfilled layouts reject atomically; partial drafts cannot compile',()=>{
   const d=configured();assert.throws(()=>editLayout(d,{kind:'add',type:'single'}),/full/);assert.throws(()=>editLayout(d,{kind:'resize',id:d.layout.pieces[0].id,type:'double'}),/full/);assert.equal(usedRows(d),6);
-  const empty=editLayout(d,{kind:'clear'});assert.deepEqual(layoutErrors(empty),[]);assert.throws(()=>compile(empty),/Fill all six/);
+  const empty=editLayout(d,{kind:'clear'});assert.deepEqual(layoutErrors(empty),[]);assert.throws(()=>compile(empty),/Fill all six/);assert.deepEqual(empty.hardware,d.hardware);
 });
-test('resizing an existing cap keeps its one input and all configured behavior',()=>{
-  let d=configured();const b=structuredClone(d.buttons[0]);d=editLayout(d,{kind:'park',id:d.layout.pieces[1].id});d=editLayout(d,{kind:'resize',id:d.layout.pieces[0].id,type:'double'});
-  assert.deepEqual(activeButtons(d)[0],b);assert.equal(activeButtons(d).length,5);assert.equal(usedRows(d),6);
+for(const version of [1,2])test(`v${version} migration preserves current behavior and maps wiring to physical positions`,()=>{
+  const original=configured();assignLED(original,'r1h1','side',12);
+  const legacy={...original,version,buttons:activeButtons(original)};delete legacy.hardware;
+  if(version===1){legacy.layout='grid';legacy.buttons=legacy.buttons.map(({id,...b})=>b);}
+  const migrated=normalizeDraft(legacy);assert.equal(migrated.version,3);assert.deepEqual(migrated.hardware,original.hardware);
+  activeButtons(migrated).forEach(({id,...b},i)=>{const {id:ignored,...old}=legacy.buttons[i];assert.deepEqual(b,old);});
+  assert.deepEqual(normalizeDraft(migrated),migrated);assert.equal(compile(legacy).actions[0].choose.length,6);
+  assert.ok(migrated.buttons.every(b=>!('wire'in b)&&!('slot'in b.side)));
 });
-test('v1 drafts migrate without remapping events, actions, colors or brightness',()=>{
-  const original=configured();const v1={...original,version:1,layout:'grid',buttons:original.buttons.map(({id,...b})=>b)};
-  const migrated=normalizeDraft(v1);assert.equal(migrated.version,2);assert.equal(migrated.layout.pieces.length,6);
-  migrated.buttons.forEach(({id,...b},i)=>assert.deepEqual(b,v1.buttons[i]));
-  assert.deepEqual(normalizeDraft(migrated),migrated);assert.equal(compile(v1).actions[0].choose.length,6);
+test('legacy parked caps cannot carry stale calibration into new positions',()=>{
+  const original=configured(),legacy={...original,version:2,buttons:activeButtons(original)};delete legacy.hardware;
+  const parked=legacy.layout.pieces.shift();legacy.layout.parked.push(parked);
+  const migrated=normalizeDraft(legacy);assert.equal(positionBinding(migrated,'r1h1').wire,1);
+  const restored=editLayout(migrated,{kind:'restore',id:parked.id,index:5});assert.equal(activeButtons(restored).at(-1).wire,null);
 });
-test('all 37 manufacturer layouts fit the model (24 plain plus 13 with bottom pair)',()=>{
-  const compositions=n=>n===0?[[]]:[1,2,3].filter(v=>v<=n).flatMap(v=>compositions(n-v).map(rest=>[v,...rest]));
-  let count=0;
+test('all 37 layouts use known footprints, with calibration retained across complete redesigns',()=>{
+  const compositions=n=>n===0?[[]]:[1,2,3].filter(v=>v<=n).flatMap(v=>compositions(n-v).map(rest=>[v,...rest]));let count=0;
   for(const split of [false,true])for(const sizes of compositions(split?5:6)){
-    let d=editLayout(createDraft(device),{kind:'clear'});
+    let d=editLayout(configured(),{kind:'clear'});const hardware=structuredClone(d.hardware);
     for(const size of sizes)d=editLayout(d,{kind:'add',type:['','single','double','triple'][size]});
     if(split)d=editLayout(d,{kind:'add',type:'split'});
-    assert.deepEqual(layoutErrors(d,{complete:true}),[]);assert.ok(activeButtons(d).length>=2&&activeButtons(d).length<=7);count++;
-  }
-  assert.equal(count,37);
+    assert.deepEqual(layoutErrors(d,{complete:true}),[]);assert.deepEqual(d.hardware,hardware);
+    assert.ok(physicalPositions(d).every(p=>ALL_POSITIONS.some(known=>known.key===p.key)));count++;
+  }assert.equal(count,37);
 });
-test('JSON draft round-trip retains tray and layout order; invalid identity references fail',()=>{
-  const d=editLayout(configured(),{kind:'preset',name:'reference'});assert.deepEqual(normalizeDraft(JSON.parse(JSON.stringify(d))),d);
-  d.layout.pieces[0].buttonIds[0]=d.layout.parked[0].buttonIds[0];assert.throws(()=>normalizeDraft(d),/exactly one|missing/);
+test('automation settings round trip preserves hardware map and local tray',()=>{
+  const original=configured();const saved=compile(original).variables.c4ks_config;
+  assert.deepEqual(normalizeDraft(saved),original);assert.ok(saved.buttons.every(b=>!('wire'in b)));
+  let local=editLayout(original,{kind:'park',id:original.layout.pieces[0].id});local=editLayout(local,{kind:'add',type:'single'});
+  const merged=restoreAutomation(saved,local);assert.deepEqual(activeButtons(merged),activeButtons(original));assert.equal(merged.layout.parked.length,1);assert.deepEqual(restoreAutomation(saved,merged),merged);
 });
-
- test('loading saved automation keeps the local tray and unsaved replacement pieces',()=>{
-  const original=configured(),saved=compile(original).variables.c4ks_config;
-  let local=editLayout(original,{kind:'park',id:original.layout.pieces[0].id});
-  local=editLayout(local,{kind:'add',type:'single'});
-  const merged=restoreAutomation(saved,local);
-  assert.deepEqual(activeButtons(merged),original.buttons);
-  assert.equal(merged.layout.parked.length,1);
-  assert.equal(merged.layout.parked[0].buttonIds[0],local.buttons.at(-1).id);
-  assert.deepEqual(restoreAutomation(saved,merged),merged);
-});
- test('malformed pieces and unsafe imported identities are rejected',()=>{
+test('malformed pieces, unsafe identities and invalid mapping keys are rejected',()=>{
   const d=configured();d.layout.pieces[0]=null;assert.throws(()=>normalizeDraft(d),/Invalid/);
   const other=configured();other.layout.pieces[0].id='bad" onclick="x';assert.throws(()=>normalizeDraft(other),/Invalid/);
+  const invalid=configured();invalid.hardware.positions.bad=positionBinding(invalid,'r1h1');assert.throws(()=>normalizeDraft(invalid),/Invalid physical/);
+  assert.throws(()=>setPositionBinding(configured(),'__proto__',{}),/Unknown/);
 });
-
-test('split down/up inputs never validate or emit lighting commands from older drafts',()=>{
- const d=learn(editLayout(configured(),{kind:'preset',name:'seven'}));
- for(const b of activeButtons(d).slice(-2)){b.side.slot=1;b.side.confirmed=false;b.text.slot=2;b.text.confirmed=false;}
- const automation=compile(d);assert.equal(automation.actions.length,1);assert.doesNotMatch(JSON.stringify(automation.actions),/mqtt.publish/);
+test('learning rejects duplicate fitted wires but allows alternative cap footprints',()=>{
+  const d=configured();assert.throws(()=>learnPosition(d,'r1h1',1),/already assigned/);
+  assert.doesNotThrow(()=>learnPosition(d,'r1h2',0));assert.equal(positionBinding(d,'r1h2').verified,true);
 });
-test('unfinished custom JSON is retained in drafts but cannot be applied',()=>{
- const d=configured();d.buttons[0].actions.single={kind:'custom',targets:[],service:'light.turn_on',data:{},rawData:'{"unfinished":'};
- assert.equal(normalizeDraft(d).buttons[0].actions.single.rawData,'{"unfinished":');assert.throws(()=>compile(d),/finish the single custom JSON/);
+test('split pair never emits lighting even with older stored output mappings',()=>{
+  const d=learn(editLayout(configured(),{kind:'preset',name:'seven'}));assignLED(d,'r6down','side',1);assignLED(d,'r6up','text',2);
+  const automation=compile(d);assert.equal(automation.actions.length,1);assert.doesNotMatch(JSON.stringify(automation.actions),/mqtt.publish/);
+});
+test('unfinished custom JSON is retained but cannot be applied',()=>{
+  const d=configured();d.buttons[0].actions.single={kind:'custom',targets:[],service:'light.turn_on',data:{},rawData:'{"unfinished":'};
+  assert.equal(normalizeDraft(d).buttons[0].actions.single.rawData,'{"unfinished":');assert.throws(()=>compile(d),/finish the single custom JSON/);
+});
+test('unverified imported wires do not block correcting keypad calibration',()=>{
+ const d=configured();positionBinding(d,'r2h1').verified=false;
+ learnPosition(d,'r1h1',1);assert.equal(positionBinding(d,'r1h1').wire,1);
+ learnPosition(d,'r2h1',0);assert.doesNotThrow(()=>compile(d));
 });

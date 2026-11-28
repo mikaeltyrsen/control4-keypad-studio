@@ -64,3 +64,13 @@ The user confirmed that the split down/up pair has no lighting. Studio omits its
 ## Preserved behavior
 
 No source extension was replaced; no Zigbee2MQTT configuration, blueprint, existing automation, device name, or LED setting was changed during development. The new app does not copy ambiguous old button sections into physical keys. New automations have a stable `c4ks_<IEEE>` ID and start disabled for review.
+
+## Persistent hardware map (Studio 0.5)
+
+Schema v3 separates `hardware.positions` from `buttons`. Position keys encode the cap's row and height (`r1h1`, `r1h2`, etc.) or bottom split side (`r6down`, `r6up`). Each calibration contains the observed raw wire and explicit side/text output slots with verification flags. Buttons hold labels, gesture actions and feedback appearance only. The compiler joins behavior to the current destination footprint.
+
+All 17 possible footprints are reusable across the 37 valid layouts. Exact size/position calibration survives tray changes, reordering and resizing back to an earlier footprint. An unknown footprint remains unverified. `constants.ts` comments describe a double-height cap using its top slot, but the uploaded code has no complete, validated size-to-input-and-two-LED routing table. This implementation does not infer triple-height, split or LED routing from that comment. Calibration in the UI must match the fitted physical caps.
+
+Legacy v1/v2 fitted mappings are moved to their current footprints. Parked wiring is discarded because its original physical location is no longer established; parked behavior is retained. Import resets verification flags. Live wire observations accepted during setup are persisted separately from drafts, so an app restart does not require repeating previously completed identification before the first apply.
+
+Applying an automation now enables its entity via `automation.turn_on` after config read-back, locating it by its configuration ID rather than an alias-derived entity name. A bounded state check confirms `on`; partial success is reported if enable cannot be verified. Generated config omits `initial_state` so subsequent manual on/off choices are restored normally. The existing blueprint remains unchanged.

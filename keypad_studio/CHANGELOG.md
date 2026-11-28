@@ -1,3 +1,11 @@
+# 0.5.0
+
+- Separate persistent keypad hardware calibration from designed button settings. Reordering uses the destination input and LED slots; labels, actions, colors and brightness move with the button.
+- Add keypad-wide setup with guided identification of fitted inputs, a physical-position diagram, and remembered calibration for all supported sizes/positions. Never infer an unseen footprint from a different keycap size.
+- Move input learning and output-slot calibration out of the button editor. Migrate older fitted mappings without losing behavior. Keep live input evidence across app restarts.
+- Apply saves and enables the generated automation, resolves its entity by configuration ID and verifies its enabled state. Report partial success if saving succeeds but enabling cannot be confirmed. Existing automations remain unchanged.
+- Put Button label above Button size, remove the editor's event badge and helper subtitle, and replace the sidebar/breadcrumb with the existing tabs.
+
 # 0.4.0
 
 - Automatically save edits per keypad and restore the latest draft on reopening. No manual draft Load/Save controls.
