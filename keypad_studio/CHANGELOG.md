@@ -1,3 +1,10 @@
+# 0.5.1
+
+- Single actions run immediately on short tap release when that button has no double/triple action. Hold and hold release remain separate.
+- Automatically use the native final count only for buttons with a configured double/triple action. Ignore later confirmations for immediate singles, matching by raw wire throughout.
+- Preserve explicitly configured tap-release actions when they share the immediate single event.
+- Show the button's automatic tap timing in the editor. Reapply the automation to activate the new behavior.
+
 # 0.5.0
 
 - Separate persistent keypad hardware calibration from designed button settings. Reordering uses the destination input and LED slots; labels, actions, colors and brightness move with the button.

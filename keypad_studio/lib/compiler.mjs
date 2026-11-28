@@ -1,5 +1,5 @@
 import {GESTURES} from './model.mjs';
-import {normalizeDraft,layoutErrors,activeButtons,pieceFor} from '../public/layout.mjs';
+import {normalizeDraft,layoutErrors,activeButtons,pieceFor,gestureEvent} from '../public/layout.mjs';
 const entityRE = /^[a-z_]+\.[a-z0-9_]+$/;
 const serviceRE = /^[a-z_]+\.[a-z0-9_]+$/;
 export function validateDraft(d, {requireVerified = true} = {}) {
@@ -59,11 +59,24 @@ export function compile(d, options) {
   const topic = `control4/${d.ieee}/set`;
   const branches = [];
   const buttons=activeButtons(d);
-  buttons.forEach((b, i) => Object.entries(GESTURES).forEach(([g, type]) => {
-    const sequence = actionSequence(b.actions[g]);
-    if (sequence.length) branches.push({alias:`Key ${i+1} · ${b.label} · ${g}`,
-      conditions:[{condition:'trigger',id:'key'}, {condition:'template',value_template:`{{ trigger.to_state.attributes.get('button_id', -1) == ${b.wire} and trigger.to_state.attributes.get('event_type', '') == '${type}' }}`}], sequence});
-  }));
+  const eventTypes=new Set();
+  buttons.forEach((b,i)=>{
+    // A tap release precedes tap_known and bypasses the extension's shared-name
+    // tap counter. Do not also match the later fast/native single confirmations.
+    // Single and explicit tap-release actions can share one event: group them so
+    // HA's first-matching choose branch does not silently drop either action.
+    const byEvent=new Map();
+    for(const g of Object.keys(GESTURES)){
+      const sequence=actionSequence(b.actions[g]);if(!sequence.length)continue;
+      const type=gestureEvent(b,g),group=byEvent.get(type)??{gestures:[],sequence:[]};
+      group.gestures.push(g);group.sequence.push(...sequence);byEvent.set(type,group);
+    }
+    for(const [type,group] of byEvent){
+      eventTypes.add(type);
+      branches.push({alias:`Key ${i+1} · ${b.label} · ${group.gestures.join(' + ')}`,
+        conditions:[{condition:'trigger',id:'key'},{condition:'template',value_template:`{{ trigger.to_state.attributes.get('button_id', -1) == ${b.wire} and trigger.to_state.attributes.get('event_type', '') == '${type}' }}`}],sequence:group.sequence});
+    }
+  });
   const ledActions = [];
   const watches = new Set();
   for (const [i,b] of buttons.entries()) for (const name of ['side','text']) {
@@ -76,7 +89,7 @@ export function compile(d, options) {
       ledActions.push({if:[{condition:'state',entity_id:c.watch,state:'on'}],then:[paint(true)],else:[paint(false)]});
     } else ledActions.push(paint(true));
   }
-  const triggers = [{trigger:'event.received',target:{entity_id:d.eventEntity},options:{event_type:Object.values(GESTURES)},id:'key'}];
+  const triggers = [{trigger:'event.received',target:{entity_id:d.eventEntity},options:{event_type:eventTypes.size?[...eventTypes]:[GESTURES.tap_release]},id:'key'}];
   if (ledActions.length) {
     if (watches.size) triggers.push({trigger:'state',entity_id:[...watches],to:null,id:'feedback'});
     triggers.push({trigger:'homeassistant',event:'start',id:'feedback'}, {trigger:'event',event_type:'automation_reloaded',id:'feedback'},
@@ -84,7 +97,7 @@ export function compile(d, options) {
   }
   // Tray settings stay in the local draft, not in automation variables (which HA renders).
   const savedConfig={...structuredClone(d),buttons:structuredClone(d.buttons.filter(b=>buttons.some(active=>active.id===b.id))),layout:{pieces:structuredClone(d.layout.pieces),parked:[]}};
-  return {id,alias:`Keypad Studio · ${d.name}`,description:`${buttons.length} physical inputs matched by raw button_id. Native counted taps avoid duplicate fast/known-tap events. Hold actions step on each hardware hold repeat.`,
+  return {id,alias:`Keypad Studio · ${d.name}`,description:`${buttons.length} physical inputs matched by raw button_id. Single taps run on tap release unless that button has double/triple actions; those buttons use the native final count. Later confirmations never repeat an immediate single action. Hold actions step on each hardware hold repeat.`,
     mode:'parallel',max:30,trace:{stored_traces:30},
     variables:{c4ks_config:savedConfig}, triggers,conditions:[],
     actions:[{choose:branches}, ...(ledActions.length ? [{if:[{condition:'trigger',id:'feedback'}],then:ledActions}] : [])]};

@@ -41,7 +41,7 @@ The [Wireless Configurable Keypad data sheet](https://www.control4.com/docs/prod
 | `c4.dmx.hc` | `hold` | `remote_button_long_press` | Action/brightness step per report |
 | `c4.dmx.he` | `hold_release` | `remote_button_long_release` | Hold release action |
 
-The extension also emits `tap_known` and `fast_*`. Its fast-tap state is keyed by `ieee:button`, so paired logical names can share a counter. Studio uses native final counts and filters by raw wire to avoid that ambiguity. No duplicate bus-event or state-topic subscription is added to the automation. It uses `event.received` on the discovered event entity; `trigger.to_state.attributes` contains `button_id` and `event_type`.
+The extension also emits `tap_known` and `fast_*`. Its fast-tap state is keyed by `ieee:button`, so paired logical names can share a counter. Studio filters by raw wire. Since 0.5.1 it uses short release for immediate singles and native final counts only on buttons with double/triple actions. No duplicate bus-event or state-topic subscription is added to the automation. It uses `event.received` on the discovered event entity; `trigger.to_state.attributes` contains `button_id` and `event_type`.
 
 ## LED outputs
 
@@ -74,3 +74,11 @@ All 17 possible footprints are reusable across the 37 valid layouts. Exact size/
 Legacy v1/v2 fitted mappings are moved to their current footprints. Parked wiring is discarded because its original physical location is no longer established; parked behavior is retained. Import resets verification flags. Live wire observations accepted during setup are persisted separately from drafts, so an app restart does not require repeating previously completed identification before the first apply.
 
 Applying an automation now enables its entity via `automation.turn_on` after config read-back, locating it by its configuration ID rather than an alias-derived entity name. A bounded state check confirms `on`; partial success is reported if enable cannot be verified. Generated config omits `initial_state` so subsequent manual on/off choices are restored normally. The existing blueprint remains unchanged.
+
+## Automatic tap timing (Studio 0.5.1)
+
+For each fitted button, any non-`none` Double or Triple action selects native final-count events for Single/Double/Triple. Otherwise Single uses `remote_button_short_release` (`c4.dmx.sc`). This event is published immediately before `tap_known` in `C4Device.emitAction`, without waiting for the extension or hardware tap-count windows. A hold uses `c4.dmx.hc` and ends with `c4.dmx.he`, so Hold/Hold release do not require delaying a short tap.
+
+The generated automation subscribes to the event types needed by its configured actions. Every branch matches both raw wire and its chosen event type. Immediate singles never also match `tap_known`, `fast_short_press` or native `short_press`, including when another button requires those native counts. Repeated short taps on a button without double/triple actions run its single action once per tap.
+
+If Single and an explicit Tap release action share short release, they are emitted in one branch (Single, then Tap release), because Home Assistant's `choose` executes only its first matching branch. No synthetic counts, timing loops, or dependencies on Studio staying running are introduced. Reapply existing automations to use the changed compiler.

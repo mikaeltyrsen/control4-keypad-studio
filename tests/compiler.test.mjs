@@ -38,3 +38,54 @@ test('discovery resolves unusual event entity names by device and IEEE',()=>{
   const states=[{entity_id:es[0].entity_id,state:'now',attributes:{ieee:'0x000fff0000000001'}}];
   assert.equal(discover(ds,es,states)[0].eventEntity,es[0].entity_id);es[0].disabled_by='user';assert.equal(discover(ds,es,states)[0].ready,false);
 });
+
+// Replay the generated event subscription and first-match choose routes. This
+// checks the wire/event contract and duplicate execution without running devices.
+function route(automation,wire,eventType){
+  if(!automation.triggers.find(t=>t.id==='key').options.event_type.includes(eventType))return [];
+  const branch=automation.actions[0].choose.find(b=>{
+    const match=b.conditions[1].value_template.match(/== (\d+) and .* == '([^']+)'/);
+    assert.ok(match,'every key branch must match an explicit raw wire and event type');
+    return Number(match[1])===wire&&match[2]===eventType;
+  });
+  return branch?.sequence??[];
+}
+const scene=id=>({kind:'scene',targets:[`scene.${id}`],data:{}});
+const tapEvents=['initial_switch_press','remote_button_short_release','remote_button_tap_known','remote_button_fast_short_press','remote_button_short_press'];
+test('single-only scene fires on release exactly once across every tap confirmation',()=>{
+  const d=fixture();d.buttons[0].actions.single=scene('relax');const a=compile(d);
+  assert.deepEqual(a.triggers[0].options.event_type,['remote_button_short_release']);
+  assert.deepEqual(tapEvents.map(e=>route(a,0,e).length),[0,1,0,0,0]);
+  assert.deepEqual(route(a,0,'remote_button_short_release')[0].target.entity_id,['scene.relax']);
+});
+for(const counted of ['double','triple'])test(`${counted} action delays only its own button and excludes early singles`,()=>{
+  const d=fixture();d.buttons[0].actions.single=scene('single');d.buttons[0].actions[counted]=scene(counted);
+  d.buttons[1].actions.single=scene('immediate');const a=compile(d);
+  assert.deepEqual(tapEvents.map(e=>route(a,0,e).length),[0,0,0,0,1]);
+  assert.deepEqual(tapEvents.map(e=>route(a,1,e).length),[0,1,0,0,0]);
+  const final=`remote_button_${counted}_press`;
+  const repeatedTaps=tapEvents.slice(0,3).concat(tapEvents.slice(0,3),['remote_button_fast_double_press',final]);
+  assert.deepEqual(repeatedTaps.flatMap(e=>route(a,0,e)).map(s=>s.target.entity_id),[[`scene.${counted}`]]);
+});
+test('hold and hold release keep singles immediate without firing singles during a hold',()=>{
+  const d=fixture(),b=d.buttons[0];b.actions.single=scene('tap');b.actions.hold={kind:'dim',targets:['light.test'],step:5};b.actions.release=scene('released');const a=compile(d);
+  assert.equal(route(a,0,'remote_button_short_release')[0].action,'scene.turn_on');
+  const hold=['initial_switch_press','remote_button_long_press','remote_button_long_press','remote_button_long_release'];
+  const fired=hold.flatMap(e=>route(a,0,e));assert.equal(fired.length,3);assert.deepEqual(fired.map(s=>s.target.entity_id),[['light.test'],['light.test'],['scene.released']]);
+});
+test('explicit tap release and immediate single both execute once instead of shadowing each other',()=>{
+  const d=fixture();d.buttons[0].actions.single=scene('single');d.buttons[0].actions.tap_release=scene('tap_release');const a=compile(d);
+  assert.equal(a.actions[0].choose.length,1);
+  assert.deepEqual(tapEvents.flatMap(e=>route(a,0,e)).map(s=>s.target.entity_id),[['scene.single'],['scene.tap_release']]);
+});
+test('removing the last multi-tap action restores immediate timing despite retained field values',()=>{
+  const d=fixture(),b=d.buttons[0];b.actions.single=scene('single');b.actions.double=scene('double');b.actions.triple=scene('triple');
+  b.actions.double.kind='none';assert.equal(route(compile(d),0,'remote_button_short_release').length,0);
+  b.actions.triple.kind='none';const a=compile(JSON.parse(JSON.stringify(d)));
+  assert.equal(route(a,0,'remote_button_short_release').length,1);assert.equal(route(a,0,'remote_button_short_press').length,0);
+});
+test('rapid taps on paired-name wires execute independently once per tap',()=>{
+  const d=fixture();d.buttons[0].actions.single=scene('zero');d.buttons[1].actions.single=scene('one');const a=compile(d);
+  const events=[[0,'initial_switch_press'],[1,'initial_switch_press'],[0,'remote_button_short_release'],[1,'remote_button_short_release'],[1,'remote_button_tap_known'],[1,'remote_button_fast_double_press'],[0,'remote_button_short_press'],[1,'remote_button_short_press']];
+  assert.deepEqual(events.flatMap(([w,e])=>route(a,w,e)).map(s=>s.target.entity_id),[['scene.zero'],['scene.one']]);
+});

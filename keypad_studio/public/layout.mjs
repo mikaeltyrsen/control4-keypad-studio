@@ -3,6 +3,9 @@ export const GESTURES = {
   single:'remote_button_short_press',double:'remote_button_double_press',triple:'remote_button_triple_press',
   hold:'remote_button_long_press',release:'remote_button_long_release',tap_release:'remote_button_short_release'
 };
+// Count only when this particular button has a double/triple action.
+export function waitsForTapCount(button){return ['double','triple'].some(g=>button.actions?.[g]?.kind && button.actions[g].kind!=='none');}
+export function gestureEvent(button,gesture){return gesture==='single'&&!waitsForTapCount(button)?GESTURES.tap_release:GESTURES[gesture];}
 export const TYPES = {single:{name:'Single',rows:1,inputs:1},double:{name:'Double',rows:2,inputs:1},triple:{name:'Triple',rows:3,inputs:1},split:{name:'Down / up',rows:1,inputs:2}};
 export const PRESETS = {six:['single','single','single','single','single','single'],three:['double','double','double'],two:['triple','triple'],reference:['double','single','single','single','split'],seven:['single','single','single','single','single','split']};
 export const channel=()=>({watch:'',on:'#a7d95a',off:'#182312',brightness:75,offBrightness:15});
