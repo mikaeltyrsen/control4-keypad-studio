@@ -1,3 +1,10 @@
+# 0.3.0
+
+- Light theme with soft surfaces and fewer borders throughout the editor.
+- Searchable custom dropdowns with a filter at the top, padded chevrons, keyboard navigation and responsive placement.
+- Day/night keypad preview changes ambient appearance without changing saved settings or sending device commands.
+- Simplified Keypad heading and button palette; the split-pair palette icon shows one down arrow.
+
 # 0.2.1
 
 - Remove the connected-status banner; retain the connection badge and offline/disconnected notices.

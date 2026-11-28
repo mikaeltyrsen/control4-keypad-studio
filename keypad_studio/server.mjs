@@ -111,7 +111,7 @@ const server=http.createServer(async(req,res)=>{
       } finally {saving.delete(draft.ieee);}
     }
     if(route.startsWith('/api/'))return send(res,404,{error:'Unknown endpoint'});
-    const files={'/':'index.html','/index.html':'index.html','/app.js':'app.js','/layout.mjs':'layout.mjs','/style.css':'style.css'};
+    const files={'/':'index.html','/index.html':'index.html','/app.js':'app.js','/selects.js':'selects.js','/layout.mjs':'layout.mjs','/style.css':'style.css'};
     if(!files[route])return send(res,404,{error:'Not found'});
     const mime=/\.m?js$/.test(route)?'text/javascript':route.endsWith('.css')?'text/css':'text/html';
     res.writeHead(200,{'Content-Type':mime+'; charset=utf-8','Cache-Control':'no-cache'});res.end(await readFile(path.join(root,'public',files[route])));

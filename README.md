@@ -4,7 +4,7 @@ A first local implementation based on `reference/prototype.html`, packaged as a 
 
 ## Status
 
-Implemented: ivory beveled keypad overview; drag-and-drop single/double/triple-height caps; bottom split down/up pair; two to seven independent inputs; saved button tray; independent single/double/triple/hold/hold-release/tap-release actions; entity discovery and selection; custom service/data; step dimming and volume controls; independent side/text preview colors and brightness; explicit LED-slot calibration and timed identification; live event learning; local drafts/import/export; generation and API saving of one normal automation per keypad; backup before updates; read-back and stale-edit protection.
+Implemented: light interface with searchable dropdowns; ivory beveled keypad overview with day/night preview; drag-and-drop single/double/triple-height caps; bottom split down/up pair; two to seven independent inputs; saved button tray; independent single/double/triple/hold/hold-release/tap-release actions; entity discovery and selection; custom service/data; step dimming and volume controls; independent side/text preview colors and brightness; explicit LED-slot calibration and timed identification; live event learning; local drafts/import/export; generation and API saving of one normal automation per keypad; backup before updates; read-back and stale-edit protection.
 
 **The local preview is not connected to Home Assistant.** Home Assistant MCP was used for read-only research, including the real event entity, event history, device registry, installed blueprint and its existing automation. That MCP connection is not an app credential. No existing blueprint or automation was modified. The app's live API path and generated automation still need installation and hardware acceptance testing.
 
@@ -14,9 +14,13 @@ No. Studio discovers devices, edits settings, learns input events and saves a na
 
 ## Build the physical layout
 
+Every dropdown has a filter at the top. Type to narrow the options, use arrow keys and Enter to choose, or Escape to cancel.
+
 Choose a preset matching your key kit, or drag single, double or triple-height buttons onto the plate. Use the grips to reorder them. The bottom down/up pair contains two independently configurable inputs. Select either half to set its actions, targets and lighting; volume and dimming actions work with single presses or repeated hold reports.
 
 To make room for a larger cap, move another cap to the tray, then change the selected button's size. Tray pieces retain their labels, actions, wire IDs and LED settings but do not participate in the generated automation. Restore them by dragging or clicking **Place**. Presets move the previous layout into the tray. Arrow controls provide a keyboard alternative to dragging. Relearn events whenever you rearrange the actual hardware. Local drafts can be incomplete; automation generation requires a full plate and verified mappings.
+
+The **Day / Night** switch changes the simulated ambient lighting around the keypad so you can judge the label and indicator colors. It does not change saved colors or brightness, schedule day/night behavior, or send anything to the device. The editor remains in light mode.
 
 Older six-button drafts migrate automatically. Export settings to back up both the fitted layout and tray.
 
@@ -81,6 +85,6 @@ See [docs/mapping.md](docs/mapping.md) for evidence and the exact event/LED cont
 npm test
 ```
 
-28 tests cover all 37 layouts, stable identities through reorder/resize/tray operations, legacy draft migration, independent split-pair volume actions, the actual paired-name/raw-ID collision, all 36 key/gesture branches, numeric LED addressing, missing mappings, duplicate assignments, invalid dim targets, bounded hold behavior, device discovery, save/read-back, backups, and stale edits. Browser checks cover palette dragging, reordering, tray restoration, independent split-input editing, label color, draft persistence, and offline save gating. Live HA automation execution and Docker/Supervisor installation have not yet been verified.
+28 tests cover all 37 layouts, stable identities through reorder/resize/tray operations, legacy draft migration, independent split-pair volume actions, the actual paired-name/raw-ID collision, all 36 key/gesture branches, numeric LED addressing, missing mappings, duplicate assignments, invalid dim targets, bounded hold behavior, device discovery, save/read-back, backups, and stale edits. Browser checks cover searchable dropdown filtering, keyboard selection/Escape/Tab, empty results, dynamic editor controls, mobile popup placement, day/night preview, palette dragging, reordering, tray restoration, independent split-input editing, label color, draft persistence, and offline save gating. Live HA automation execution and Docker/Supervisor installation have not yet been verified.
 
 The API design follows the official [Ingress guide](https://contributors.home-assistant.io/apps/guides/ingress/), [Supervisor/Core communication guide](https://contributors.home-assistant.io/apps/guides/communication/), and [Home Assistant automation configuration endpoint](https://github.com/home-assistant/core/blob/dev/homeassistant/components/config/automation.py).

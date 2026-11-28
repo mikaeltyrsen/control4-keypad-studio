@@ -1,3 +1,4 @@
+import {enhanceSelects} from './selects.js';
 import {TYPES,normalizeDraft,restoreAutomation,activeButtons,usedRows,pieceFor,editLayout} from './layout.mjs';
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -108,8 +109,9 @@ async function saveDraft(){if(jsonInvalid)throw new Error('Fix the custom JSON f
 async function review(){if(jsonInvalid)throw new Error('Fix the custom JSON first.');const result=await api('compile',{draft});$('#configPreview').textContent=JSON.stringify(result.automation,null,2);return result.automation;}
 $$('[data-view]').forEach(b=>b.onclick=()=>setView(b.dataset.view));
 $('#keyGrid').onclick=e=>run(()=>{if(suppressClick)return;const b=e.target.closest('[data-key]');if(b)selectKey(Number(b.dataset.key));});
-$('#palette').innerHTML=Object.entries(TYPES).map(([type,t])=>`<button class="palette-button" data-add-type="${type}" data-drag-type="${type}" aria-label="Add ${t.name} button"><span class="shape-icon shape-${type}">${type==='split'?'⌄ ⌃':''}</span><strong>${t.name}</strong><small>${t.inputs===2?'2 inputs':t.rows+'× height'}</small></button>`).join('');
+$('#palette').innerHTML=Object.entries(TYPES).map(([type,t])=>`<button class="palette-button" data-add-type="${type}" data-drag-type="${type}" aria-label="Add ${t.name} button"><span class="shape-icon shape-${type}">${type==='split'?'⌄':''}</span><strong>${t.name}</strong></button>`).join('');
 $('#palette').onclick=e=>{if(suppressClick)return;const button=e.target.closest('[data-add-type]');if(button)run(()=>changeLayout({kind:'add',type:button.dataset.addType}));};
+$$('[data-preview-light]').forEach(button=>button.onclick=()=>{const mode=button.dataset.previewLight;$('.keypad-wrap').dataset.light=mode;$$('[data-preview-light]').forEach(b=>b.setAttribute('aria-pressed',String(b===button)));});
 $('#applyPreset').onclick=()=>run(()=>changeLayout({kind:'preset',name:$('#presetSelect').value}));
 $('#clearLayout').onclick=()=>run(()=>changeLayout({kind:'clear'}));
 $('#trayItems').onclick=e=>{if(suppressClick)return;const b=e.target.closest('[data-restore]');if(b)run(()=>changeLayout({kind:'restore',id:b.dataset.restore}));};
@@ -158,3 +160,5 @@ document.addEventListener('pointerup',()=>finishDrag());
 document.addEventListener('pointercancel',()=>finishDrag(true));
 document.addEventListener('keydown',e=>{if(e.key==='Escape')finishDrag(true);});
 await run(async()=>{const s=await api('status');csrf=s.csrf;status(s);await refresh();const stream=new EventSource('api/events');stream.addEventListener('status',e=>status(JSON.parse(e.data)));stream.addEventListener('key',e=>run(()=>receive(JSON.parse(e.data))));stream.onerror=()=>status({connected:false,preview:connection.preview});});
+
+enhanceSelects();
