@@ -1,0 +1,9 @@
+.data/
+.env
+node_modules/
+*.log
+test-results/
+.env.*
+.DS_Store
+*.pem
+*.key

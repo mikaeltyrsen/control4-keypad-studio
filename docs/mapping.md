@@ -1,0 +1,58 @@
+# Mapping research — 2026-11-28
+
+## Evidence inspected before implementation
+
+- User prototype: `control4-keypad-studio.html`, preserved as `reference/prototype.html`. Its save/event controls and LED labels were placeholders, not hardware evidence.
+- Uploaded source: `control4-z2m-main/`, especially `src/core/constants.ts`, `src/devices/keypad.ts`, `src/devices/dmx.ts`, `src/devices/base.ts`, `src/core/animation.ts`, `src/z2m/extension.ts` and ADR 0005.
+- Research device: C4-KC120277, firmware 4.4.16. Device identifiers are omitted from this public document.
+- Actual event entity: `event.mosquitto_broker_control4_events`. Its name is misleading, but registry membership and its IEEE identify the correct keypad. Studio discovers by these properties rather than guessing an entity ID from the device name.
+- Installed blueprint `c4_device.yaml`, named **Control4 Device (buttons + LEDs + day/night) - Zigbee2MQTT**, and its substituted standalone config.
+- The existing blueprint automation has inputs for all six buttons, but interprets logical button names. Its configuration hash was checked before and after development and remained unchanged. It was read, never modified.
+
+## Physical inputs
+
+`DmxDevice.fire()` preserves the incoming wire as `action_button_id`. `sendEvent()` strips the `action_` prefix, producing `button_id` in the event. The extension publishes that payload to `control4/<ieee>/event`; its MQTT event entity exposes the same attributes.
+
+`kcButtonNumber()` uses these numbering options:
+
+| Option | Logical button number |
+| --- | --- |
+| `pairs` (default) | `(wire >> 1) + 1` |
+| `slots` | `wire + 1` |
+| `fitted` | Index of wire in configured fitted layout + 1 |
+
+The history sample (200 recent events) contained wires 0, 1, 2, 3 and 4. Wires 0/1 both emitted `button_1`; wires 2/3 both emitted `button_2`; wire 4 emitted `button_3`. This proves the naming collision in this installation. It does **not** identify their physical positions on the front plate or prove the sixth key's wire ID. Live learning is required for all six positions.
+
+## Gestures
+
+| Wire namespace | Payload gesture | Event type | Studio behavior |
+| --- | --- | --- | --- |
+| `c4.dmx.bp` | `press` | `initial_switch_press` | Learn physical key |
+| `c4.dmx.sc` | `release` | `remote_button_short_release` | Tap release action |
+| `c4.dmx.cc … 01` | `single` | `remote_button_short_press` | Single action |
+| `c4.dmx.cc … 02` | `double` | `remote_button_double_press` | Double action |
+| `c4.dmx.cc … 03` | `triple` | `remote_button_triple_press` | Triple action |
+| `c4.dmx.hc` | `hold` | `remote_button_long_press` | Action/brightness step per report |
+| `c4.dmx.he` | `hold_release` | `remote_button_long_release` | Hold release action |
+
+The extension also emits `tap_known` and `fast_*`. Its fast-tap state is keyed by `ieee:button`, so paired logical names can share a counter. Studio uses native final counts and filters by raw wire to avoid that ambiguity. No duplicate bus-event or state-topic subscription is added to the automation. It uses `event.received` on the discovered event entity; `trigger.to_state.attributes` contains `button_id` and `event_type`.
+
+## LED outputs
+
+`KC_LED_SLOTS = 12`. `led_N_*` settings address zero-based slot `N-1`. `Animator.resolveButtons()` interprets **numeric** `buttons: [1, 2, …, 12]` as 1-based output-slot numbers. String names such as `button_1` resolve through `kcWireOf()` and depend on numbering mode; Studio does not use them for LEDs.
+
+Example per-slot output:
+
+```json
+{"led_status":{"buttons":[4],"color":"#65a9ff","brightness":50}}
+```
+
+Publish to `control4/<ieee>/set`, never retained. Separate payloads allow different colors and brightness per output. `buttons: []` means all outputs in the extension, so Studio omits unassigned channels and never sends an empty slot list.
+
+The uploaded code associates a fitted button's default LED with its raw wire slot. It does **not** define a complete six-key × (side/text) map. The source separately implements `backlight_color` and `backlight_brightness` as keypad-wide `c4.dmx.blc` controls. A source comment says those shared commands were tested on another keypad; that is not proof of per-key text hardware on this keypad.
+
+The UI therefore starts every side/text slot unassigned. A three-second `led_effect` identification request can test one chosen slot, with `restore: true`. The user must observe and confirm each assignment. Duplicate slot ownership is rejected. If all text illumination is shared, per-key text cannot honestly be promised by this app or fixed solely in its UI.
+
+## Preserved behavior
+
+No source extension was replaced; no Zigbee2MQTT configuration, blueprint, existing automation, device name, or LED setting was changed during development. The new app does not copy ambiguous old button sections into physical keys. New automations have a stable `c4ks_<IEEE>` ID and start disabled for review.
