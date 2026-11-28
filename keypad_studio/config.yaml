@@ -1,8 +1,8 @@
 name: Control4 Keypad Studio
-version: "0.1.0"
+version: "0.2.0"
 slug: control4_keypad_studio
 url: https://github.com/mikaeltyrsen/control4-keypad-studio
-description: Six physical keys, independent actions and calibrated LED outputs.
+description: Configurable keycap layouts, independent actions and calibrated LED outputs.
 arch:
   - aarch64
   - amd64

@@ -1,13 +1,15 @@
 import {GESTURES} from './model.mjs';
+import {normalizeDraft,layoutErrors,activeButtons} from '../public/layout.mjs';
 const entityRE = /^[a-z_]+\.[a-z0-9_]+$/;
 const serviceRE = /^[a-z_]+\.[a-z0-9_]+$/;
 export function validateDraft(d, {requireVerified = true} = {}) {
+  try {d=normalizeDraft(d);} catch(e){return [e.message];}
   const errors = [];
-  if (d?.version !== 1 || !/^0x[0-9a-f]{16}$/.test(d?.ieee ?? '')) errors.push('A supported keypad identity is required.');
+  if (!/^0x[0-9a-f]{16}$/.test(d?.ieee ?? '')) errors.push('A supported keypad identity is required.');
   if (!/^event\.[a-z0-9_]+$/.test(d?.eventEntity ?? '')) errors.push('Select the keypad’s Control4 events entity.');
-  if (!Array.isArray(d?.buttons) || d.buttons.length !== 6) return [...errors, 'Exactly six physical keys are required.'];
+  errors.push(...layoutErrors(d,{complete:true}));
   const wires = new Set(), slots = new Set();
-  d.buttons.forEach((b, i) => {
+  activeButtons(d).forEach((b, i) => {
     const prefix = `Key ${i + 1}`;
     if (!Number.isInteger(b.wire) || b.wire < 0 || b.wire > 6) errors.push(`${prefix}: learn a physical event first.`);
     else if (wires.has(b.wire)) errors.push(`${prefix}: wire ${b.wire} is already assigned.`);
@@ -16,11 +18,12 @@ export function validateDraft(d, {requireVerified = true} = {}) {
     if (typeof b.label !== 'string' || !b.label.trim() || b.label.length > 48) errors.push(`${prefix}: label must be 1–48 characters.`);
     for (const g of Object.keys(GESTURES)) {
       const a = b.actions?.[g];
-      if (!a || !['none','toggle','on','off','brightness','scene','custom','brighten','dim'].includes(a.kind)) { errors.push(`${prefix}: invalid ${g} action.`); continue; }
-      if (!Array.isArray(a.targets) || a.targets.some(e => !entityRE.test(e))) errors.push(`${prefix}: invalid entity target.`);
+      if (!a || !['none','toggle','on','off','brightness','scene','custom','brighten','dim','volume_up','volume_down'].includes(a.kind)) { errors.push(`${prefix}: invalid ${g} action.`); continue; }
+      if (!Array.isArray(a.targets) || a.targets.some(e => !entityRE.test(e))) {errors.push(`${prefix}: invalid entity target.`);continue;}
       if (a.kind !== 'none' && a.kind !== 'custom' && !a.targets?.length) errors.push(`${prefix}: choose targets for ${g}.`);
       if (['brightness','brighten','dim'].includes(a.kind) && a.targets?.some(e => !e.startsWith('light.'))) errors.push(`${prefix}: dimming requires light targets.`);
       if (a.kind === 'scene' && a.targets?.some(e => !e.startsWith('scene.'))) errors.push(`${prefix}: scene actions require scene targets.`);
+      if (['volume_up','volume_down'].includes(a.kind) && a.targets.some(e=>!e.startsWith('media_player.'))) errors.push(`${prefix}: volume actions require media player targets.`);
       if (['brightness','brighten','dim'].includes(a.kind) && (!Number.isFinite(a.step) || a.step < 1 || a.step > 100)) errors.push(`${prefix}: brightness must be 1–100%.`);
       if (a.kind === 'custom' && (!serviceRE.test(a.service ?? '') || !a.data || typeof a.data !== 'object' || Array.isArray(a.data))) errors.push(`${prefix}: enter a service and JSON data object.`);
     }
@@ -42,24 +45,26 @@ export function validateDraft(d, {requireVerified = true} = {}) {
 }
 export function actionSequence(a) {
   if (a.kind === 'none') return [];
-  const action = {toggle:'homeassistant.toggle',on:'homeassistant.turn_on',off:'homeassistant.turn_off',brightness:'light.turn_on',scene:'scene.turn_on',brighten:'light.turn_on',dim:'light.turn_on'}[a.kind] || a.service;
+  const action = {toggle:'homeassistant.toggle',on:'homeassistant.turn_on',off:'homeassistant.turn_off',brightness:'light.turn_on',scene:'scene.turn_on',brighten:'light.turn_on',dim:'light.turn_on',volume_up:'media_player.volume_up',volume_down:'media_player.volume_down'}[a.kind] || a.service;
   const data = a.kind === 'custom' ? structuredClone(a.data) : a.kind === 'brightness' ? {brightness_pct:a.step} : ['brighten','dim'].includes(a.kind) ? {brightness_step_pct:a.step * (a.kind === 'dim' ? -1 : 1), transition:0.3} : {};
   return [{action, ...(a.targets.length ? {target:{entity_id:a.targets}} : {}), data}];
 }
 export function compile(d, options) {
+  d=normalizeDraft(d);
   const errors = validateDraft(d, options);
   if (errors.length) throw new Error(errors.join('\n'));
   const id = `c4ks_${d.ieee.slice(2)}`;
   const topic = `control4/${d.ieee}/set`;
   const branches = [];
-  d.buttons.forEach((b, i) => Object.entries(GESTURES).forEach(([g, type]) => {
+  const buttons=activeButtons(d);
+  buttons.forEach((b, i) => Object.entries(GESTURES).forEach(([g, type]) => {
     const sequence = actionSequence(b.actions[g]);
     if (sequence.length) branches.push({alias:`Key ${i+1} · ${b.label} · ${g}`,
       conditions:[{condition:'trigger',id:'key'}, {condition:'template',value_template:`{{ trigger.to_state.attributes.get('button_id', -1) == ${b.wire} and trigger.to_state.attributes.get('event_type', '') == '${type}' }}`}], sequence});
   }));
   const ledActions = [];
   const watches = new Set();
-  for (const [i,b] of d.buttons.entries()) for (const name of ['side','text']) {
+  for (const [i,b] of buttons.entries()) for (const name of ['side','text']) {
     const c = b[name];
     if (c.slot === null) continue;
     const paint = (on) => ({alias:`Key ${i+1} ${name} · slot ${c.slot}`,action:'mqtt.publish',data:{topic,retain:false,qos:0,payload:JSON.stringify({led_status:{buttons:[c.slot],color:on?c.on:c.off,brightness:on?c.brightness:c.offBrightness}})}});
@@ -74,8 +79,10 @@ export function compile(d, options) {
     triggers.push({trigger:'homeassistant',event:'start',id:'feedback'}, {trigger:'event',event_type:'automation_reloaded',id:'feedback'},
       {trigger:'event.received',target:{entity_id:d.eventEntity},options:{event_type:['led_notification_end']},id:'feedback'});
   }
-  return {id,alias:`Keypad Studio · ${d.name}`,description:'Six physical keys matched by raw button_id. Native counted taps avoid duplicate fast/known-tap events. Hold actions step on each hardware hold repeat. Created disabled: enable after checking the existing keypad automation.',
+  // Tray settings stay in the local draft, not in automation variables (which HA renders).
+  const savedConfig={...structuredClone(d),buttons:structuredClone(buttons),layout:{pieces:structuredClone(d.layout.pieces),parked:[]}};
+  return {id,alias:`Keypad Studio · ${d.name}`,description:`${buttons.length} physical inputs matched by raw button_id. Native counted taps avoid duplicate fast/known-tap events. Hold actions step on each hardware hold repeat. Created disabled: enable after checking the existing keypad automation.`,
     initial_state:false,mode:'parallel',max:30,trace:{stored_traces:30},
-    variables:{c4ks_config:structuredClone(d)}, triggers,conditions:[],
+    variables:{c4ks_config:savedConfig}, triggers,conditions:[],
     actions:[{choose:branches}, ...(ledActions.length ? [{if:[{condition:'trigger',id:'feedback'}],then:ledActions}] : [])]};
 }

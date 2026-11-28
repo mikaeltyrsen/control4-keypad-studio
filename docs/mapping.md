@@ -21,7 +21,13 @@
 | `slots` | `wire + 1` |
 | `fitted` | Index of wire in configured fitted layout + 1 |
 
-The history sample (200 recent events) contained wires 0, 1, 2, 3 and 4. Wires 0/1 both emitted `button_1`; wires 2/3 both emitted `button_2`; wire 4 emitted `button_3`. This proves the naming collision in this installation. It does **not** identify their physical positions on the front plate or prove the sixth key's wire ID. Live learning is required for all six positions.
+The history sample (200 recent events) contained wires 0, 1, 2, 3 and 4. Wires 0/1 both emitted `button_1`; wires 2/3 both emitted `button_2`; wire 4 emitted `button_3`. This proves the naming collision in this installation. It does **not** identify their physical positions on the front plate or prove the sixth key's wire ID. Live learning is required for every fitted input.
+
+## Keycap geometry
+
+The official [Keypad Buttons Installation Guide, revision F](https://www.control4.com/docs/product/keypad-buttons/dealer-installation-guide/english/latest/keypad-buttons-installation-guide-rev-f.pdf) documents single, double and triple-height caps. The split pair installs only at the bottom: down on the left and up on the right. A double-height cap is one input, not two press gestures. The two-button layout uses two triple-height caps, not a full-height rocker.
+
+The [Wireless Configurable Keypad data sheet](https://www.control4.com/docs/product/wireless-configurable-keypad/data-sheet/english/latest/wireless-configurable-keypad-data-sheet-rev-a.pdf) specifies 37 configurations with two to seven buttons. The model reproduces these as 24 compositions of six height units plus 13 compositions of five units above a bottom split pair. The uploaded extension's capability-map research also describes this geometry. Photos guide appearance only; they do not establish event or LED wiring.
 
 ## Gestures
 

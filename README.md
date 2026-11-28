@@ -4,9 +4,23 @@ A first local implementation based on `reference/prototype.html`, packaged as a 
 
 ## Status
 
-Implemented: six-key overview; independent single/double/triple/hold/hold-release/tap-release actions; entity discovery and selection; custom service/data; step dimming; independent side/text preview colors and brightness; explicit LED-slot calibration and timed identification; live event learning; local drafts/import/export; generation and API saving of one normal automation per keypad; backup before updates; read-back and stale-edit protection.
+Implemented: ivory beveled keypad overview; drag-and-drop single/double/triple-height caps; bottom split down/up pair; two to seven independent inputs; saved button tray; independent single/double/triple/hold/hold-release/tap-release actions; entity discovery and selection; custom service/data; step dimming and volume controls; independent side/text preview colors and brightness; explicit LED-slot calibration and timed identification; live event learning; local drafts/import/export; generation and API saving of one normal automation per keypad; backup before updates; read-back and stale-edit protection.
 
 **The local preview is not connected to Home Assistant.** Home Assistant MCP was used for read-only research, including the real event entity, event history, device registry, installed blueprint and its existing automation. That MCP connection is not an app credential. No existing blueprint or automation was modified. The app's live API path and generated automation still need installation and hardware acceptance testing.
+
+## Does Studio need to stay running?
+
+No. Studio discovers devices, edits settings, learns input events and saves a native Home Assistant automation. Once saved and enabled, Home Assistant runs the actions and LED feedback without Studio. Keep Home Assistant, MQTT, Zigbee2MQTT and the Control4 extension running. Restart Studio when you want to edit or verify the keypad.
+
+## Build the physical layout
+
+Choose a preset matching your key kit, or drag single, double or triple-height buttons onto the plate. Use the grips to reorder them. The bottom down/up pair contains two independently configurable inputs. Select either half to set its actions, targets and lighting; volume and dimming actions work with single presses or repeated hold reports.
+
+To make room for a larger cap, move another cap to the tray, then change the selected button's size. Tray pieces retain their labels, actions, wire IDs and LED settings but do not participate in the generated automation. Restore them by dragging or clicking **Place**. Presets move the previous layout into the tray. Arrow controls provide a keyboard alternative to dragging. Relearn events whenever you rearrange the actual hardware. Local drafts can be incomplete; automation generation requires a full plate and verified mappings.
+
+Older six-button drafts migrate automatically. Export settings to back up both the fitted layout and tray.
+
+![Keypad layout editor](docs/preview.jpg)
 
 ## Preview locally
 
@@ -37,7 +51,7 @@ For a local installation without adding the repository:
 2. In **Settings → Apps → App store**, use the menu to check for updates. Find **Control4 Keypad Studio** under Local apps and install it.
 3. Start the app, then select **Open Web UI**. Optionally enable Show in sidebar.
 4. The app uses `SUPERVISOR_TOKEN` with `homeassistant_api: true`. You do not enter a token in the UI. The Docker image currently targets amd64 and aarch64.
-5. Select your keypad, open Events & mapping, and learn all six physical keys. Press each selected physical key once. Watch the raw `button_id`, not the extension's displayed button number.
+5. Select your keypad, open Events & mapping, and learn every fitted physical input (including each half of a split pair). Press each selected physical key once. Watch the raw `button_id`, not the extension's displayed button number.
 6. Configure actions and feedback. For an LED channel, choose a numeric slot, click **Identify slot · 3 seconds**, observe which physical output flashes, then check **I observed this output**. The identify request restores the extension's prior LED state; a request accepted by HA does not prove radio delivery. Leave unproven channels unassigned.
 7. Generate and review the configuration. **Save to Home Assistant** creates `c4ks_<IEEE>` through HA's automation configuration API and reads it back. Later saves update that same ID and back up the previous configuration in `/data/`.
 8. The new automation is created **disabled** via `initial_state: false`. The existing blueprint/automation is untouched. After checking your desired actions, turn off the old keypad automation yourself, remove `initial_state: false` from the new automation in HA's YAML editor (so future restarts restore its enabled state), and enable the new automation. Test each gesture and output. Studio regeneration currently restores `initial_state: false`, so repeat this activation step after each Studio save.
@@ -54,12 +68,12 @@ See [docs/mapping.md](docs/mapping.md) for evidence and the exact event/LED cont
 
 - The source's default `pairs` numbering merges raw wires 0/1, 2/3 and 4/5. Actual HA history confirms the first two pairs. Studio matches `button_id` rather than the ambiguous `button` string and does not change Zigbee2MQTT options.
 - The source provides 12 individually addressable LED slots and a separate **shared** backlight. It does not prove that each physical key has independent side and text slots. Per-key text control is therefore conditional on observed hardware capability. Unassigned channels are never sent to hardware.
-- Six user-facing positions are configurable in a 2-column overview or vertical stack. Their relationship to the actual physical key kit is learned, never inferred from visual position. Wire IDs 0–6 are accepted because the source supports seven board positions.
+- Layouts fill six height units using single, double or triple-height caps, with an optional split down/up pair in the bottom unit. This covers all 37 manufacturer layouts and two to seven inputs. Down is on the left, up on the right. Geometry never assigns wire IDs: learn every fitted input. Wire IDs 0–6 are accepted because the source supports seven board positions.
 - Native final single/double/triple counts are used (~1.6–1.7 seconds). Fast and known-tap messages are deliberately excluded to avoid duplicate actions and the extension's shared-name tap counter. Quadruple taps have no configured action in this version.
 - Hold actions run per hardware hold report. Brighten/dim uses a bounded `brightness_step_pct`, with no software loop that could keep ramping after a lost release. Smooth timed ramps, alternating dim direction, day/night behavior, multi-action sequence editing and shared-backlight editing are not implemented.
 - Each LED channel can watch one entity's exact `on` state or use a fixed color. Off/unknown/unavailable use its OFF color. Scene matching, aggregate target feedback and a separate fault color are not implemented.
 - Arbitrary Home Assistant service data is supported as JSON; HA validates services when the automation runs. Basic target and brightness errors are caught before generation.
-- The automation is fully editable in HA. Studio stores its settings in `variables.c4ks_config`. Loading from HA recovers those settings; regeneration replaces manual changes to generated actions. A changed config hash prevents accidental overwrites until you explicitly reload it. Backups are local JSON snapshots; restore through HA's automation editor/API, never `.storage`.
+- The automation is fully editable in HA. Studio stores its settings in `variables.c4ks_config`. Loading from HA recovers those settings and retains local spare buttons in the tray; regeneration replaces manual changes to generated actions. A changed config hash prevents accidental overwrites until you explicitly reload it. Backups are local JSON snapshots; restore through HA's automation editor/API, never `.storage`.
 
 ## Verification
 
@@ -67,6 +81,6 @@ See [docs/mapping.md](docs/mapping.md) for evidence and the exact event/LED cont
 npm test
 ```
 
-Tests cover the actual paired-name/raw-ID collision, all 36 key/gesture branches, numeric LED addressing, missing mappings, duplicate assignments, invalid dim targets, bounded hold behavior, device discovery, save/read-back, backups, and stale edits. Browser checks cover independent key/gesture editing, label color, draft persistence, and offline save gating. Live HA automation execution and Docker/Supervisor installation have not yet been verified.
+28 tests cover all 37 layouts, stable identities through reorder/resize/tray operations, legacy draft migration, independent split-pair volume actions, the actual paired-name/raw-ID collision, all 36 key/gesture branches, numeric LED addressing, missing mappings, duplicate assignments, invalid dim targets, bounded hold behavior, device discovery, save/read-back, backups, and stale edits. Browser checks cover palette dragging, reordering, tray restoration, independent split-input editing, label color, draft persistence, and offline save gating. Live HA automation execution and Docker/Supervisor installation have not yet been verified.
 
 The API design follows the official [Ingress guide](https://contributors.home-assistant.io/apps/guides/ingress/), [Supervisor/Core communication guide](https://contributors.home-assistant.io/apps/guides/communication/), and [Home Assistant automation configuration endpoint](https://github.com/home-assistant/core/blob/dev/homeassistant/components/config/automation.py).

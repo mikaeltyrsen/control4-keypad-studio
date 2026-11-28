@@ -1,17 +1,4 @@
-export const GESTURES = {
-  single: 'remote_button_short_press', double: 'remote_button_double_press',
-  triple: 'remote_button_triple_press', hold: 'remote_button_long_press',
-  release: 'remote_button_long_release', tap_release: 'remote_button_short_release'
-};
-export const channel = () => ({slot: null, confirmed: false, watch: '', on: '#a7d95a', off: '#182312', brightness: 75, offBrightness: 15});
-export function newDraft(device) {
-  return {version: 1, ieee: device.ieee, name: device.name, eventEntity: device.eventEntity,
-    layout: 'grid', buttons: Array.from({length: 6}, (_, i) => ({
-      label: `Button ${i + 1}`, wire: null, verified: false,
-      actions: Object.fromEntries(Object.keys(GESTURES).map(g => [g, {kind: 'none', targets: [], data: {}, step: 10}])),
-      side: channel(), text: {...channel(), on: '#eef2ed', brightness: 50}
-    }))};
-}
+export {GESTURES,channel,createDraft as newDraft} from '../public/layout.mjs';
 export function eventFromState(event) {
   const s = event?.data?.new_state;
   if (!s?.entity_id?.startsWith('event.') || !/^0x[0-9a-f]{16}$/i.test(s.attributes?.ieee ?? '')) return null;

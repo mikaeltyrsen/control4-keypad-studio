@@ -7,6 +7,7 @@ import {HAClient} from './lib/ha.mjs';
 import {compile} from './lib/compiler.mjs';
 import {discover,eventFromState,newDraft} from './lib/model.mjs';
 import {hash,saveAutomation} from './lib/save.mjs';
+import {normalizeDraft,activeButtons} from './public/layout.mjs';
 const root=path.dirname(fileURLToPath(import.meta.url));
 const dataDir=process.env.DATA_DIR || path.join(root,'../.data');
 const supervisor=!!process.env.SUPERVISOR_TOKEN;
@@ -39,7 +40,7 @@ async function refresh() {
   if(!ha)return {devices:[demo],entities:[],services:[]};
   const [ds,es,states,services]=await Promise.all([ha.command('config/device_registry/list'),ha.command('config/entity_registry/list'),ha.rest('states'),ha.rest('services')]);
   devices=discover(ds,es,states);
-  return {devices,entities:states.filter(s=>/^(light|switch|scene|script|input_boolean|binary_sensor)\./.test(s.entity_id)).map(s=>({id:s.entity_id,name:s.attributes.friendly_name||s.entity_id,state:s.state})),
+  return {devices,entities:states.filter(s=>/^(light|switch|scene|script|media_player|input_boolean|binary_sensor)\./.test(s.entity_id)).map(s=>({id:s.entity_id,name:s.attributes.friendly_name||s.entity_id,state:s.state})),
     services:services.flatMap(d=>Object.keys(d.services).map(s=>`${d.domain}.${s}`))};
 }
 const server=http.createServer(async(req,res)=>{
@@ -61,11 +62,12 @@ const server=http.createServer(async(req,res)=>{
     }
     if(route==='/api/draft' && req.method==='GET') {
       const ieee=validIEEE(url.searchParams.get('ieee'));
-      try {return send(res,200,JSON.parse(await readFile(path.join(dataDir,ieee+'.json'),'utf8')));}catch(e){if(e.code!=='ENOENT')throw e;}
+      try {const saved=JSON.parse(await readFile(path.join(dataDir,ieee+'.json'),'utf8'));return send(res,200,{...saved,draft:normalizeDraft(saved.draft)});}catch(e){if(e.code!=='ENOENT')throw e;}
       return send(res,200,{draft:newDraft(ha?await deviceFor(ieee):demo),hash:null});
     }
     if(route==='/api/draft' && req.method==='POST') {
       const body=await jsonBody(req);const ieee=validIEEE(body.draft?.ieee);
+      body.draft=normalizeDraft(body.draft);
       await atomic(path.join(dataDir,ieee+'.json'),body);return send(res,200,{saved:true});
     }
     if(route==='/api/automation' && req.method==='GET') {
@@ -93,13 +95,13 @@ const server=http.createServer(async(req,res)=>{
     }
     if(route==='/api/save' && req.method==='POST') {
       if(!ha?.connected)throw new Error('Home Assistant is not connected');
-      const {draft,expectedHash}=await jsonBody(req);validIEEE(draft?.ieee);
+      const body=await jsonBody(req),draft=normalizeDraft(body.draft),expectedHash=body.expectedHash;validIEEE(draft?.ieee);
       const d=await deviceFor(draft.ieee);
       if(draft.eventEntity!==d.eventEntity)throw new Error('The event entity does not belong to the selected keypad');
       const automation=compile(draft);
       // Require live proof for first save; persisted mappings are accepted only for our existing automation.
       const existing=await ha.rest(`config/automation/config/${automation.id}`);
-      for(const b of draft.buttons) if(!observed.has(`${draft.ieee}:${b.wire}`) && !existing?.variables?.c4ks_config?.buttons?.some(old=>old.wire===b.wire && old.verified))throw new Error(`Verify wire ${b.wire} using a live press before the first save`);
+      for(const b of activeButtons(draft)) if(!observed.has(`${draft.ieee}:${b.wire}`) && !existing?.variables?.c4ks_config?.buttons?.some(old=>old.wire===b.wire && old.verified))throw new Error(`Verify wire ${b.wire} using a live press before the first save`);
       if(saving.has(draft.ieee))throw new Error('A save for this keypad is already in progress');
       saving.add(draft.ieee);
       try {
@@ -109,9 +111,9 @@ const server=http.createServer(async(req,res)=>{
       } finally {saving.delete(draft.ieee);}
     }
     if(route.startsWith('/api/'))return send(res,404,{error:'Unknown endpoint'});
-    const files={'/':'index.html','/index.html':'index.html','/app.js':'app.js','/style.css':'style.css'};
+    const files={'/':'index.html','/index.html':'index.html','/app.js':'app.js','/layout.mjs':'layout.mjs','/style.css':'style.css'};
     if(!files[route])return send(res,404,{error:'Not found'});
-    const mime=route.endsWith('.js')?'text/javascript':route.endsWith('.css')?'text/css':'text/html';
+    const mime=/\.m?js$/.test(route)?'text/javascript':route.endsWith('.css')?'text/css':'text/html';
     res.writeHead(200,{'Content-Type':mime+'; charset=utf-8','Cache-Control':'no-cache'});res.end(await readFile(path.join(root,'public',files[route])));
   } catch(e) {send(res,400,{error:e.message});}
 });
