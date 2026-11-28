@@ -59,6 +59,8 @@ The uploaded code associates a fitted button's default LED with its raw wire slo
 
 The UI therefore starts every side/text slot unassigned. A three-second `led_effect` identification request can test one chosen slot, with `restore: true`. The user must observe and confirm each assignment. Duplicate slot ownership is rejected. If all text illumination is shared, per-key text cannot honestly be promised by this app or fixed solely in its UI.
 
+The user confirmed that the split down/up pair has no lighting. Studio omits its lighting controls and preview illumination, and ignores any old side/text assignments on those two inputs when generating the automation.
+
 ## Preserved behavior
 
 No source extension was replaced; no Zigbee2MQTT configuration, blueprint, existing automation, device name, or LED setting was changed during development. The new app does not copy ambiguous old button sections into physical keys. New automations have a stable `c4ks_<IEEE>` ID and start disabled for review.

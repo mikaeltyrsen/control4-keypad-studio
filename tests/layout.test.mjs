@@ -85,3 +85,13 @@ test('JSON draft round-trip retains tray and layout order; invalid identity refe
   const d=configured();d.layout.pieces[0]=null;assert.throws(()=>normalizeDraft(d),/Invalid/);
   const other=configured();other.layout.pieces[0].id='bad" onclick="x';assert.throws(()=>normalizeDraft(other),/Invalid/);
 });
+
+test('split down/up inputs never validate or emit lighting commands from older drafts',()=>{
+ const d=learn(editLayout(configured(),{kind:'preset',name:'seven'}));
+ for(const b of activeButtons(d).slice(-2)){b.side.slot=1;b.side.confirmed=false;b.text.slot=2;b.text.confirmed=false;}
+ const automation=compile(d);assert.equal(automation.actions.length,1);assert.doesNotMatch(JSON.stringify(automation.actions),/mqtt.publish/);
+});
+test('unfinished custom JSON is retained in drafts but cannot be applied',()=>{
+ const d=configured();d.buttons[0].actions.single={kind:'custom',targets:[],service:'light.turn_on',data:{},rawData:'{"unfinished":'};
+ assert.equal(normalizeDraft(d).buttons[0].actions.single.rawData,'{"unfinished":');assert.throws(()=>compile(d),/finish the single custom JSON/);
+});

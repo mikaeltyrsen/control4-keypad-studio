@@ -1,5 +1,5 @@
 import http from 'node:http';
-import {readFile,writeFile,mkdir,rename} from 'node:fs/promises';
+import {readFile,writeFile,mkdir} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
@@ -7,15 +7,20 @@ import {HAClient} from './lib/ha.mjs';
 import {compile} from './lib/compiler.mjs';
 import {discover,eventFromState,newDraft} from './lib/model.mjs';
 import {hash,saveAutomation} from './lib/save.mjs';
+import {DraftStore,atomicJSON} from './lib/drafts.mjs';
 import {normalizeDraft,activeButtons} from './public/layout.mjs';
 const root=path.dirname(fileURLToPath(import.meta.url));
 const dataDir=process.env.DATA_DIR || path.join(root,'../.data');
+const drafts=new DraftStore(dataDir);
 const supervisor=!!process.env.SUPERVISOR_TOKEN;
 const token=process.env.HA_TOKEN || process.env.SUPERVISOR_TOKEN;
 const ha=token ? new HAClient({url:supervisor?'http://supervisor/core':process.env.HA_URL||'http://homeassistant.local:8123',token,supervisor}) : null;
 const csrf=randomUUID(), clients=new Set(), observed=new Map(), saving=new Set();
 let status={connected:false,preview:!ha,eventsReceived:0}, devices=[];
 await mkdir(dataDir,{recursive:true});
+let storageId;
+try {storageId=(await readFile(path.join(dataDir,'.studio-id'),'utf8')).trim();}
+catch(e){if(e.code!=='ENOENT')throw e;storageId=randomUUID();await writeFile(path.join(dataDir,'.studio-id'),storageId,{mode:0o600,flag:'wx'});}
 const demo={ieee:'0x000fff0000000000',name:'Living Room Scene Right · preview',model:'C4-KC120277',eventEntity:'event.preview_control4_events',ready:false};
 function broadcast(type,data) {for(const res of clients) res.write(`event: ${type}\ndata: ${JSON.stringify(data)}\n\n`);}
 if(ha) {
@@ -30,7 +35,7 @@ async function jsonBody(req) {
   let body='';for await(const chunk of req){body+=chunk;if(body.length>500000)throw new Error('Request is too large');}
   return JSON.parse(body||'{}');
 }
-async function atomic(file,value) {const tmp=file+'.tmp';await writeFile(tmp,JSON.stringify(value,null,2),{mode:0o600});await rename(tmp,file);}
+const atomic=atomicJSON;
 function send(res,statusCode,data) {res.writeHead(statusCode,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(data));}
 function validIEEE(ieee) {if(!/^0x[0-9a-f]{16}$/.test(ieee??''))throw new Error('Invalid keypad identity');return ieee;}
 async function deviceFor(ieee) {
@@ -52,7 +57,7 @@ const server=http.createServer(async(req,res)=>{
     res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','no-referrer');
     const url=new URL(req.url,'http://localhost'), route=url.pathname;
     if(!['GET','HEAD'].includes(req.method) && req.headers['x-studio-token']!==csrf)return send(res,403,{error:'Refresh Studio before saving'});
-    if(route==='/api/status')return send(res,200,{...status,csrf});
+    if(route==='/api/status')return send(res,200,{...status,csrf,storageId});
     if(route==='/api/discover')return send(res,200,await refresh());
     if(route==='/api/events') {
       res.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-cache','Connection':'keep-alive','X-Accel-Buffering':'no'});
@@ -62,13 +67,19 @@ const server=http.createServer(async(req,res)=>{
     }
     if(route==='/api/draft' && req.method==='GET') {
       const ieee=validIEEE(url.searchParams.get('ieee'));
-      try {const saved=JSON.parse(await readFile(path.join(dataDir,ieee+'.json'),'utf8'));return send(res,200,{...saved,draft:normalizeDraft(saved.draft)});}catch(e){if(e.code!=='ENOENT')throw e;}
-      return send(res,200,{draft:newDraft(ha?await deviceFor(ieee):demo),hash:null});
+      const saved=await drafts.read(ieee);
+      if(saved)return send(res,200,saved);
+      // Recover Studio settings from HA only when there is no newer local draft.
+      if(ha?.connected){
+        const config=await ha.rest(`config/automation/config/c4ks_${ieee.slice(2)}`);
+        if(config?.variables?.c4ks_config)return send(res,200,await drafts.save({draft:config.variables.c4ks_config,hash:hash(config),expectedRevision:null}));
+      }
+      return send(res,200,{draft:newDraft(ha?await deviceFor(ieee):demo),hash:null,revision:null});
     }
     if(route==='/api/draft' && req.method==='POST') {
-      const body=await jsonBody(req);const ieee=validIEEE(body.draft?.ieee);
-      body.draft=normalizeDraft(body.draft);
-      await atomic(path.join(dataDir,ieee+'.json'),body);return send(res,200,{saved:true});
+      const body=await jsonBody(req);validIEEE(body.draft?.ieee);
+      const record=await drafts.save(body);
+      return send(res,200,{saved:true,revision:record.revision});
     }
     if(route==='/api/automation' && req.method==='GET') {
       if(!ha?.connected)throw new Error('Home Assistant is not connected');
@@ -104,18 +115,19 @@ const server=http.createServer(async(req,res)=>{
       for(const b of activeButtons(draft)) if(!observed.has(`${draft.ieee}:${b.wire}`) && !existing?.variables?.c4ks_config?.buttons?.some(old=>old.wire===b.wire && old.verified))throw new Error(`Verify wire ${b.wire} using a live press before the first save`);
       if(saving.has(draft.ieee))throw new Error('A save for this keypad is already in progress');
       saving.add(draft.ieee);
-      try {
+      try {return await drafts.locked(draft.ieee,async()=>{
+        drafts.check(await drafts.read(draft.ieee),body.expectedRevision);
         const result=await saveAutomation(ha,automation,{expectedHash,backup:async config=>atomic(path.join(dataDir,`${draft.ieee}-backup-${Date.now()}.json`),config)});
-        await atomic(path.join(dataDir,draft.ieee+'.json'),{draft,hash:result.hash});
-        return send(res,200,result);
-      } finally {saving.delete(draft.ieee);}
+        const record=await drafts.write({draft,hash:result.hash});
+        return send(res,200,{...result,revision:record.revision});
+      });} finally {saving.delete(draft.ieee);}
     }
     if(route.startsWith('/api/'))return send(res,404,{error:'Unknown endpoint'});
-    const files={'/':'index.html','/index.html':'index.html','/app.js':'app.js','/selects.js':'selects.js','/layout.mjs':'layout.mjs','/style.css':'style.css'};
+    const files={'/':'index.html','/index.html':'index.html','/app.js':'app.js','/selects.js':'selects.js','/autosave.mjs':'autosave.mjs','/layout.mjs':'layout.mjs','/style.css':'style.css'};
     if(!files[route])return send(res,404,{error:'Not found'});
     const mime=/\.m?js$/.test(route)?'text/javascript':route.endsWith('.css')?'text/css':'text/html';
     res.writeHead(200,{'Content-Type':mime+'; charset=utf-8','Cache-Control':'no-cache'});res.end(await readFile(path.join(root,'public',files[route])));
-  } catch(e) {send(res,400,{error:e.message});}
+  } catch(e) {send(res,e.status||400,{error:e.message});}
 });
 server.listen(Number(process.env.PORT||8099),process.env.HOST||(supervisor?'0.0.0.0':'127.0.0.1'),()=>console.log(`Keypad Studio: http://localhost:${process.env.PORT||8099} (${ha?'Home Assistant connection configured':'offline preview'})`));
 for(const signal of ['SIGINT','SIGTERM'])process.on(signal,()=>{ha?.close();for(const c of clients)c.end();server.close(()=>process.exit(0));});

@@ -1,3 +1,12 @@
+# 0.4.0
+
+- Automatically save edits per keypad and restore the latest draft on reopening. No manual draft Load/Save controls.
+- Immediate browser recovery copies protect edits when leaving before a background save finishes. Show save progress and retry failed saves.
+- Serialize draft writes and reject stale revisions; preserve unfinished custom JSON and protect edits made while applying an automation.
+- Recover Studio settings from an existing HA automation if its local draft is missing.
+- Larger editor typography.
+- Split down/up inputs have no lighting controls, preview illumination or generated LED commands.
+
 # 0.3.2
 
 - Remove manual target Entity ID entry; add targets through the searchable Home Assistant entity picker.

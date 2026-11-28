@@ -1,36 +1,52 @@
+import {DraftAutosave} from './autosave.mjs';
 import {enhanceSelects} from './selects.js';
-import {TYPES,normalizeDraft,restoreAutomation,activeButtons,usedRows,pieceFor,editLayout} from './layout.mjs';
+import {TYPES,normalizeDraft,activeButtons,usedRows,pieceFor,editLayout} from './layout.mjs';
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const gestures={single:'Single',double:'Double',triple:'Triple',hold:'Hold',release:'Hold release',tap_release:'Tap release'};
 const kinds={none:'Do nothing',toggle:'Toggle targets',on:'Turn on',off:'Turn off',brightness:'Set brightness',scene:'Activate scene',brighten:'Brighten one step',dim:'Dim one step',volume_down:'Volume down',volume_up:'Volume up',custom:'Custom service'};
 let draft,selected=0,gesture='single',entities=[],services=[],devices=[],connection={},csrf='',configHash=null,view='studio',learnKey=null,events=[],dirty=false;
-let jsonInvalid=false;
+let jsonInvalid=false,autosaver=null,storageNamespace='',loadingDevice=0;
+const browserStorage={getItem:key=>localStorage.getItem(key),setItem:(key,value)=>localStorage.setItem(key,value),removeItem:key=>localStorage.removeItem(key)};
 let drag=null,suppressClick=false;
 async function api(route,body) {
-  const response=await fetch(`api/${route}`,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json','X-Studio-Token':csrf},body:JSON.stringify(body)});
-  const data=await response.json();if(!response.ok)throw new Error(data.error||'Request failed');return data;
+  const request=()=>fetch(`api/${route}`,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json','X-Studio-Token':csrf},body:JSON.stringify(body)});
+  let response=await request();
+  if(response.status===403&&route==='draft'){
+    const fresh=await fetch('api/status');if(fresh.ok){csrf=(await fresh.json()).csrf;response=await request();}
+  }
+  const data=await response.json();if(!response.ok){const error=new Error(data.error||'Request failed');error.status=response.status;throw error;}return data;
 }
 function error(e){$('#error').textContent=e.message||String(e);$('#error').hidden=false;}
 function toast(s){$('#toast').textContent=s;$('#toast').classList.add('show');setTimeout(()=>$('#toast').classList.remove('show'),3000);}
 async function run(fn){$('#error').hidden=true;try{await fn();}catch(e){error(e);}}
-function changed(){dirty=true;$('#configPreview').textContent='Settings changed. Generate configuration to refresh this review.';renderKeys();updateSave();}
-function updateSave(){$('#saveBtn').disabled=!connection.connected||!draft||jsonInvalid||usedRows(draft)!==6||activeButtons(draft).some(b=>!b.verified||b.wire===null);}
+function changed(){dirty=true;autosaver?.edit({draft,hash:configHash});$('#configPreview').textContent='Settings changed. Generate configuration to refresh this review.';renderKeys();updateSave();}
+function draftStatus(state){if(state.ieee!==draft?.ieee)return;dirty=state.pending;const el=$('#draftStatus');el.textContent=state.conflict?'Conflicting edits':state.error?(state.browserSaved?'Saved in browser · retrying':'Not saved · retrying'):state.pending?'Saving…':'All changes saved';el.title=state.error||'Draft changes save automatically. Apply automation to update Home Assistant.';el.dataset.state=state.conflict||state.error?'error':state.pending?'pending':'saved';$('#draftConflict').hidden=!state.conflict;}
+function hasUnfinishedJSON(){return draft&&activeButtons(draft).some(b=>Object.values(b.actions).some(a=>a.kind==='custom'&&a.rawData!==undefined));}
+function updateSave(){$('#saveBtn').disabled=!connection.connected||!draft||jsonInvalid||hasUnfinishedJSON()||usedRows(draft)!==6||activeButtons(draft).some(b=>!b.verified||b.wire===null);}
 function status(s){connection={...connection,...s};$('#connectionBadge').textContent=s.connected?'HA API connected':s.preview?'Offline preview':'Disconnected';$('#connectionFoot').textContent=$('#connectionBadge').textContent;
   $('#notice').hidden=!!s.connected;$('#notice').textContent=s.connected?'':s.preview?'Offline preview — settings work locally. Device discovery, live events and automation saving need a Home Assistant connection.':'Home Assistant is disconnected. Live verification and saving are unavailable.';updateSave();}
 function setView(next){view=next;for(const v of ['studio','events','automation'])$(`#${v}View`).hidden=v!==next;$$('[data-view]').forEach(b=>b.classList.toggle('active',b.dataset.view===next));if(next==='events')renderMapping();}
-async function loadDevice(ieee){learnKey=null;jsonInvalid=false;const data=await api(`draft?ieee=${ieee}`);draft=normalizeDraft(data.draft);configHash=data.hash;selected=firstActiveIndex();dirty=false;render();}
+async function loadDevice(ieee){
+  const generation=++loadingDevice;const data=await api(`draft?ieee=${ieee}`);if(generation!==loadingDevice)return;
+  const restored=autosaver.open(ieee,data);draft=normalizeDraft(restored.draft);configHash=restored.hash;
+  learnKey=null;jsonInvalid=false;selected=firstActiveIndex();dirty=autosaver.pending(ieee);
+  try{browserStorage.setItem(storageNamespace+':last-keypad',ieee);}catch{}
+  if(![...$('#deviceSelect').options].some(option=>option.value===ieee))$('#deviceSelect').add(new Option(draft.name,ieee));
+  $('#deviceSelect').value=ieee;render();autosaver.report(autosaver.entries.get(ieee));
+  if(restored.recovered)toast('Restored your latest edits.');
+}
 async function refresh(){const data=await api('discover');devices=data.devices;entities=data.entities;services=data.services;
   $('#deviceSelect').innerHTML=devices.length?devices.map(d=>`<option value="${esc(d.ieee)}">${esc(d.name)}</option>`).join(''):'<option>No supported keypads found</option>';
   if(draft&&devices.some(d=>d.ieee===draft.ieee))$('#deviceSelect').value=draft.ieee;
   else if(devices.length)await loadDevice(devices[0].ieee);
-  if(!devices.length){draft=null;$('#editor').innerHTML='<p>No C4-KC120277 device was found in the MQTT device registry.</p>';$('#keyGrid').innerHTML='';updateSave();}}
+  if(!devices.length&&!draft){draft=null;$('#editor').innerHTML='<p>No C4-KC120277 device was found in the MQTT device registry.</p>';$('#keyGrid').innerHTML='';updateSave();}}
 function render(){if(!draft)return;$('#deviceInfo').textContent=`C4-KC120277 · ${draft.ieee} · ${draft.eventEntity||'No Control4 event entity discovered'}`;
   $('#automationName').textContent=`Keypad Studio · ${draft.name}`;renderKeys();renderEditor();renderMapping();updateSave();}
 function firstActiveIndex(){const b=activeButtons(draft)[0];return b?draft.buttons.findIndex(x=>x.id===b.id):-1;}
 function cap(b,part=''){
   const i=draft.buttons.indexOf(b);
-  return `<button class="key physical-key ${i===selected?'selected':''} ${part?'split-key':''}" data-key="${i}" aria-pressed="${i===selected}" aria-label="${esc(b.label)}${part?' · '+part:''}" style="--side:${esc(b.side.on)};--label:${esc(b.text.on)}"><span class="key-content"><span class="key-name" style="opacity:${b.text.brightness/100}">${part?`<span class="chevron ${part}" aria-hidden="true"></span><span class="split-caption">${esc(b.label)}</span>`:esc(b.label)}</span></span><i class="side-led" style="opacity:${b.side.brightness/100}"></i></button>`;
+  return `<button class="key physical-key ${i===selected?'selected':''} ${part?'split-key':''}" data-key="${i}" aria-pressed="${i===selected}" aria-label="${esc(b.label)}${part?' · '+part:''}" style="--side:${part?'transparent':esc(b.side.on)};--label:${part?'#656b73':esc(b.text.on)}"><span class="key-content"><span class="key-name" style="opacity:${part?1:b.text.brightness/100}">${part?`<span class="chevron ${part}" aria-hidden="true"></span><span class="split-caption">${esc(b.label)}</span>`:esc(b.label)}</span></span>${part?'':`<i class="side-led" style="opacity:${b.side.brightness/100}"></i>`}</button>`;
 }
 function renderKeys(){
   if(!draft)return;
@@ -67,23 +83,24 @@ function renderEditor(){if(!draft)return;const b=draft.buttons[selected];if(!b){
   <div class="field actionfield"><label for="actionKind">${gestures[gesture]} action${gesture==='hold'?' · each hold report':''}</label><select id="actionKind">${Object.entries(kinds).map(([k,n])=>`<option value="${k}" ${a.kind===k?'selected':''}>${n}</option>`).join('')}</select></div>
   ${a.kind!=='none'?`<div class="section-title targettitle"><strong>Targets</strong></div><div id="targets">${a.targets.map(id=>`<div class="target-row"><span>${esc(entities.find(e=>e.id===id)?.name||id)}<small>${esc(id)}</small></span><button class="remove" data-remove="${esc(id)}" aria-label="Remove ${esc(id)}">×</button></div>`).join('')}</div><div class="field actionfield"><label for="addTarget">Add target</label><select id="addTarget">${entityOptions('')}</select></div>`:''}
   ${['brightness','brighten','dim'].includes(a.kind)?`<div class="field actionfield"><label for="step">${a.kind==='brightness'?'Brightness':'Step per report'} (%)</label><input type="number" min="1" max="100" id="step" value="${a.step}"></div>`:''}
-  ${a.kind==='custom'?`<div class="field actionfield"><label for="service">Home Assistant service</label><input id="service" list="services" value="${esc(a.service||'')}" placeholder="light.turn_on"><datalist id="services">${services.map(s=>`<option value="${esc(s)}"></option>`).join('')}</datalist><label for="customData">Service data · JSON object</label><textarea id="customData" rows="5">${esc(JSON.stringify(a.data,null,2))}</textarea></div>`:''}
+  ${a.kind==='custom'?`<div class="field actionfield"><label for="service">Home Assistant service</label><input id="service" list="services" value="${esc(a.service||'')}" placeholder="light.turn_on"><datalist id="services">${services.map(s=>`<option value="${esc(s)}"></option>`).join('')}</datalist><label for="customData">Service data · JSON object</label><textarea id="customData" rows="5">${esc(a.rawData??JSON.stringify(a.data,null,2))}</textarea></div>`:''}
   ${gesture==='hold'?'<p class="muted smalltext">Brighten / dim steps once per hardware hold report. There is no background ramp to leave running after release.</p>':''}</div>
-  <div class="section"><div class="section-title"><strong>LED feedback</strong><span>Separate output channels</span></div><div class="led-row">${renderChannel('side','Side indicator',b.side)}${renderChannel('text','Colored text',b.text)}</div><p class="muted smalltext">Unassigned channels are visual previews only. Leave text unassigned if the hardware only supports the shared backlight.</p></div>
-  <div class="bottom-actions"><span class="hint">${b.verified?`Raw button_id ${b.wire} · independent physical input`:'Learn this physical key before saving.'}</span><button class="btn small" id="learnSelected">${learnKey===selected?'Waiting for press…':'Learn next press'}</button></div>`;
+  ${piece.type==='split'?'':`<div class="section"><div class="section-title"><strong>LED feedback</strong><span>Separate output channels</span></div><div class="led-row">${renderChannel('side','Side indicator',b.side)}${renderChannel('text','Colored text',b.text)}</div><p class="muted smalltext">Unassigned channels are visual previews only. Leave text unassigned if the hardware only supports the shared backlight.</p></div>`}
+  <div class="bottom-actions"><span class="hint">${b.verified?`Raw button_id ${b.wire} · independent physical input`:'Learn this physical key before applying.'}</span><button class="btn small" id="learnSelected">${learnKey===selected?'Waiting for press…':'Learn next press'}</button></div>`;
   $('#labelInput').oninput=e=>{b.label=e.target.value;$('#editorTitle').textContent=`${b.label} setup`;changed();};
   if($('#buttonSize'))$('#buttonSize').onchange=e=>run(()=>{try{changeLayout({kind:'resize',id:piece.id,type:e.target.value});}catch(err){e.target.value=piece.type;throw err;}});
   $('#moveUp').onclick=()=>run(()=>changeLayout({kind:'move',id:piece.id,index:position-1}));
   $('#moveDown').onclick=()=>run(()=>changeLayout({kind:'move',id:piece.id,index:position+2}));
   $('#parkPiece').onclick=()=>run(()=>changeLayout({kind:'park',id:piece.id}));
   $$('[data-gesture]').forEach(btn=>btn.onclick=()=>run(()=>{if(jsonInvalid)throw new Error('Fix the custom JSON first.');gesture=btn.dataset.gesture;renderEditor();}));
-  $('#actionKind').onchange=e=>{a.kind=e.target.value;jsonInvalid=false;changed();renderEditor();};
+  $('#actionKind').onchange=e=>{a.kind=e.target.value;if(a.kind!=='custom')delete a.rawData;jsonInvalid=false;changed();renderEditor();};
   const add=id=>{if(!entities.some(entity=>entity.id===id))throw new Error('Choose an entity from Home Assistant.');if(!a.targets.includes(id))a.targets.push(id);changed();renderEditor();};
   if($('#addTarget'))$('#addTarget').onchange=e=>run(()=>{if(e.target.value)add(e.target.value);});
   $$('[data-remove]').forEach(btn=>btn.onclick=()=>{a.targets=a.targets.filter(id=>id!==btn.dataset.remove);changed();renderEditor();});
   if($('#step'))$('#step').oninput=e=>{a.step=Number(e.target.value);changed();};
   if($('#service'))$('#service').oninput=e=>{a.service=e.target.value;changed();};
-  if($('#customData'))$('#customData').oninput=e=>{try{const v=JSON.parse(e.target.value);if(!v||typeof v!=='object'||Array.isArray(v))throw Error();a.data=v;jsonInvalid=false;e.target.setCustomValidity('');}catch{jsonInvalid=true;e.target.setCustomValidity('Enter a JSON object');}changed();};
+  jsonInvalid=a.kind==='custom'&&a.rawData!==undefined;if($('#customData'))$('#customData').setCustomValidity(jsonInvalid?'Enter a JSON object':'');
+  if($('#customData'))$('#customData').oninput=e=>{try{const v=JSON.parse(e.target.value);if(!v||typeof v!=='object'||Array.isArray(v))throw Error();a.data=v;delete a.rawData;jsonInvalid=false;e.target.setCustomValidity('');}catch{a.rawData=e.target.value;jsonInvalid=true;e.target.setCustomValidity('Enter a JSON object');}changed();};
   $$('[data-channel]').forEach(el=>el[el.type==='number'||el.type==='color'?'oninput':'onchange']=()=>{const c=b[el.dataset.channel],field=el.dataset.field;c[field]=el.type==='checkbox'?el.checked:el.type==='number'||field==='slot'?(el.value===''?null:Number(el.value)):el.value;if(field==='slot')c.confirmed=false;changed();if(field==='slot')renderEditor();});
   $('#learnSelected').onclick=()=>run(()=>armLearn(selected));
   $$('[data-test-led]').forEach(btn=>btn.onclick=()=>run(async()=>{const c=b[btn.dataset.testLed];const r=await api('test-led',{ieee:draft.ieee,slot:c.slot});toast(r.message);}));
@@ -104,7 +121,7 @@ async function receive(e){if(!draft||e.ieee!==draft.ieee)return;events.unshift(e
     const learningDraft=draft;await api('learn',{ieee:draft.ieee,wire:e.wire});if(draft!==learningDraft)return;draft.buttons[i].wire=e.wire;draft.buttons[i].verified=true;changed();renderEditor();renderMapping();toast(`${draft.buttons[i].label} verified: wire ${e.wire}`);
   }
 }
-async function saveDraft(){if(jsonInvalid)throw new Error('Fix the custom JSON first.');if(!draft)throw new Error('Select a keypad first.');await api('draft',{draft,hash:configHash});dirty=false;toast('Local draft saved.');}
+async function saveDraft(){if(draft)await autosaver.flush(draft.ieee);}
 async function review(){if(jsonInvalid)throw new Error('Fix the custom JSON first.');const result=await api('compile',{draft});$('#configPreview').textContent=JSON.stringify(result.automation,null,2);return result.automation;}
 $$('[data-view]').forEach(b=>b.onclick=()=>setView(b.dataset.view));
 $('#keyGrid').onclick=e=>run(()=>{if(suppressClick)return;const b=e.target.closest('[data-key]');if(b)selectKey(Number(b.dataset.key));});
@@ -113,15 +130,32 @@ $('#palette').onclick=e=>{if(suppressClick)return;const button=e.target.closest(
 $$('[data-preview-light]').forEach(button=>button.onclick=()=>{const mode=button.dataset.previewLight;$('.keypad-wrap').dataset.light=mode;$$('[data-preview-light]').forEach(b=>b.setAttribute('aria-pressed',String(b===button)));});
 $('#clearLayout').onclick=()=>run(()=>changeLayout({kind:'clear'}));
 $('#trayItems').onclick=e=>{if(suppressClick)return;const b=e.target.closest('[data-restore]');if(b)run(()=>changeLayout({kind:'restore',id:b.dataset.restore}));};
-$('#deviceSelect').onchange=e=>run(async()=>{if(dirty)await saveDraft();await loadDevice(e.target.value);});
+$('#deviceSelect').onchange=e=>run(async()=>{const ieee=e.target.value;if(dirty)await saveDraft().catch(error);await loadDevice(ieee);});
 $('#refreshBtn').onclick=()=>run(refresh);$('#listenBtn').onclick=()=>setView('events');
 $('#clearEvents').onclick=()=>{events=[];$('#eventLog').textContent='Event log cleared.';};
-$('#draftBtn').onclick=()=>run(saveDraft);$('#reviewBtn').onclick=()=>run(review);
-$('#saveBtn').onclick=()=>run(async()=>{const btn=$('#saveBtn');btn.disabled=true;try{await review();const result=await api('save',{draft,expectedHash:configHash});configHash=result.hash;dirty=false;$('#saveResult').textContent=`Saved and read back from Home Assistant: ${result.id}. Open Settings → Automations to review and enable it.`;$('#notice').textContent='Automation saved and verified by read-back. Live event monitoring remains active.';setView('automation');toast('Automation saved to Home Assistant.');}finally{updateSave();}});
-$('#reloadBtn').onclick=()=>run(async()=>{const result=await api(`automation?ieee=${draft.ieee}`);if(!result.config)throw new Error('No Studio automation has been saved for this keypad.');if(dirty)await saveDraft();const loaded=result.config.variables?.c4ks_config;if(!loaded)throw new Error('The saved automation has no Studio settings.');draft=restoreAutomation(loaded,draft);selected=firstActiveIndex();learnKey=null;configHash=result.hash;dirty=true;render();$('#configPreview').textContent=JSON.stringify(result.config,null,2);toast('Saved Studio settings loaded. Manual action edits remain in the review; regenerating replaces them.');});
+$('#reviewBtn').onclick=()=>run(review);
+$('#saveBtn').onclick=()=>run(async()=>{
+  const btn=$('#saveBtn');btn.disabled=true;
+  const ieee=draft.ieee;
+  try {
+    await review();
+    const result=await autosaver.exclusive(ieee,(snapshot,expectedRevision)=>api('save',{draft:snapshot.draft,expectedHash:snapshot.hash,expectedRevision}));
+    if(draft.ieee===ieee)configHash=result.hash;
+    $('#saveResult').textContent=`Saved and read back from Home Assistant: ${result.id}. Open Settings → Automations to review and enable it.`;
+    setView('automation');toast('Automation applied to Home Assistant.');
+  } finally{updateSave();}
+});
+$$('[data-resolve-draft]').forEach(button=>button.onclick=()=>run(async()=>{
+  const ieee=draft.ieee,record=await api(`draft?ieee=${ieee}`);
+  const restored=autosaver.resolve(ieee,record,button.dataset.resolveDraft==='local');
+  draft=normalizeDraft(restored.draft);configHash=restored.hash;selected=firstActiveIndex();jsonInvalid=false;render();
+}));
 $('#exportBtn').onclick=()=>run(()=>{if(jsonInvalid)throw new Error('Fix the custom JSON first.');const url=URL.createObjectURL(new Blob([JSON.stringify(draft,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download=`keypad-studio-${draft.ieee}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);});
 $('#importFile').onchange=e=>run(async()=>{if(!e.target.files[0])return;const imported=normalizeDraft(JSON.parse(await e.target.files[0].text()));if(imported.ieee!==draft.ieee)throw new Error('Import must match the selected keypad.');if(dirty)await saveDraft();for(const b of imported.buttons){b.verified=false;for(const n of ['side','text'])b[n].confirmed=false;}draft=imported;selected=firstActiveIndex();learnKey=null;jsonInvalid=false;changed();render();toast('Imported. Verify physical inputs and LED assignments before saving.');});
-window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue='';}});
+window.addEventListener('beforeunload',e=>{if(autosaver?.unsafeToLeave()){e.preventDefault();e.returnValue='';}});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)autosaver?.flushAll();});
+window.addEventListener('pagehide',()=>autosaver?.flushAll());
+window.addEventListener('online',()=>autosaver?.flushAll());
 // Pointer dragging works with mouse, pen and touch; palette buttons and arrow controls
 // offer the same operations without dragging. Only grips capture pointer input.
 document.addEventListener('pointerdown',e=>{
@@ -157,6 +191,11 @@ function finishDrag(cancel=false){
 document.addEventListener('pointerup',()=>finishDrag());
 document.addEventListener('pointercancel',()=>finishDrag(true));
 document.addEventListener('keydown',e=>{if(e.key==='Escape')finishDrag(true);});
-await run(async()=>{const s=await api('status');csrf=s.csrf;status(s);await refresh();const stream=new EventSource('api/events');stream.addEventListener('status',e=>status(JSON.parse(e.data)));stream.addEventListener('key',e=>run(()=>receive(JSON.parse(e.data))));stream.onerror=()=>status({connected:false,preview:connection.preview});});
+await run(async()=>{const s=await api('status');csrf=s.csrf;storageNamespace='c4ks:'+s.storageId;
+  autosaver=new DraftAutosave({save:body=>api('draft',body),storage:browserStorage,namespace:storageNamespace,onStatus:draftStatus});
+  status(s);
+  let last;try{last=browserStorage.getItem(storageNamespace+':last-keypad');}catch{}
+  if(last)await run(()=>loadDevice(last));
+  await run(refresh);const stream=new EventSource('api/events');stream.addEventListener('status',e=>status(JSON.parse(e.data)));stream.addEventListener('key',e=>run(()=>receive(JSON.parse(e.data))));stream.onerror=()=>status({connected:false,preview:connection.preview});});
 
 enhanceSelects();

@@ -1,5 +1,5 @@
 import {GESTURES} from './model.mjs';
-import {normalizeDraft,layoutErrors,activeButtons} from '../public/layout.mjs';
+import {normalizeDraft,layoutErrors,activeButtons,pieceFor} from '../public/layout.mjs';
 const entityRE = /^[a-z_]+\.[a-z0-9_]+$/;
 const serviceRE = /^[a-z_]+\.[a-z0-9_]+$/;
 export function validateDraft(d, {requireVerified = true} = {}) {
@@ -25,8 +25,10 @@ export function validateDraft(d, {requireVerified = true} = {}) {
       if (a.kind === 'scene' && a.targets?.some(e => !e.startsWith('scene.'))) errors.push(`${prefix}: scene actions require scene targets.`);
       if (['volume_up','volume_down'].includes(a.kind) && a.targets.some(e=>!e.startsWith('media_player.'))) errors.push(`${prefix}: volume actions require media player targets.`);
       if (['brightness','brighten','dim'].includes(a.kind) && (!Number.isFinite(a.step) || a.step < 1 || a.step > 100)) errors.push(`${prefix}: brightness must be 1–100%.`);
+      if (a.kind === 'custom' && a.rawData !== undefined) errors.push(`${prefix}: finish the ${g} custom JSON before applying.`);
       if (a.kind === 'custom' && (!serviceRE.test(a.service ?? '') || !a.data || typeof a.data !== 'object' || Array.isArray(a.data))) errors.push(`${prefix}: enter a service and JSON data object.`);
     }
+    if (pieceFor(d,b.id).type === 'split') return;
     for (const name of ['side','text']) {
       const c = b[name];
       if (!c) { errors.push(`${prefix}: missing ${name} channel.`); continue; }
@@ -65,6 +67,7 @@ export function compile(d, options) {
   const ledActions = [];
   const watches = new Set();
   for (const [i,b] of buttons.entries()) for (const name of ['side','text']) {
+    if (pieceFor(d,b.id).type === 'split') continue;
     const c = b[name];
     if (c.slot === null) continue;
     const paint = (on) => ({alias:`Key ${i+1} ${name} · slot ${c.slot}`,action:'mqtt.publish',data:{topic,retain:false,qos:0,payload:JSON.stringify({led_status:{buttons:[c.slot],color:on?c.on:c.off,brightness:on?c.brightness:c.offBrightness}})}});
