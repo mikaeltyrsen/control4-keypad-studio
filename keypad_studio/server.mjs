@@ -40,7 +40,7 @@ async function refresh() {
   if(!ha)return {devices:[demo],entities:[],services:[]};
   const [ds,es,states,services]=await Promise.all([ha.command('config/device_registry/list'),ha.command('config/entity_registry/list'),ha.rest('states'),ha.rest('services')]);
   devices=discover(ds,es,states);
-  return {devices,entities:states.filter(s=>/^(light|switch|scene|script|media_player|input_boolean|binary_sensor)\./.test(s.entity_id)).map(s=>({id:s.entity_id,name:s.attributes.friendly_name||s.entity_id,state:s.state})),
+  return {devices,entities:states.map(s=>({id:s.entity_id,name:s.attributes.friendly_name||s.entity_id,state:s.state})),
     services:services.flatMap(d=>Object.keys(d.services).map(s=>`${d.domain}.${s}`))};
 }
 const server=http.createServer(async(req,res)=>{

@@ -1,3 +1,8 @@
+# 0.3.2
+
+- Remove manual target Entity ID entry; add targets through the searchable Home Assistant entity picker.
+- Discover entities across all domains so existing entities remain selectable for custom actions.
+
 # 0.3.1
 
 - Neutral grayscale surfaces with a subtle blue accent, replacing the green tint.
