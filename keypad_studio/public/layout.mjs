@@ -128,6 +128,6 @@ export function editLayout(raw,op){
   const errors=layoutErrors(d);if(errors.length)throw new Error(errors.join('\n'));return d;
 }
 export function createDraft(device){
-  const d={version:3,hardware:{positions:{}},ieee:device.ieee,name:device.name,eventEntity:device.eventEntity,buttons:[],layout:{pieces:[],parked:[]}};
+  const d={version:3,model:device.model||'C4-KC120277',hardware:{positions:{}},ieee:device.ieee,name:device.name,eventEntity:device.eventEntity,buttons:[],layout:{pieces:[],parked:[]}};
   const result=editLayout(d,{kind:'preset',name:'six'});result.buttons.forEach((b,i)=>b.label=`Button ${i+1}`);return result;
 }

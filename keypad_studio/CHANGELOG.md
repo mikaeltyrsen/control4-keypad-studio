@@ -1,3 +1,9 @@
+# 0.5.2
+
+- Discover C4-KD120 keypad dimmers alongside C4-KC120277 keypads, display the actual model and accept their fitted-input events.
+- Discover newly paired Control4 event entities from their registry unique ID even before the first press. Physical input/LED calibration is still required.
+- Remove the HA API connected badge while retaining offline/disconnection notices.
+
 # 0.5.1
 
 - Single actions run immediately on short tap release when that button has no double/triple action. Hold and hold release remain separate.

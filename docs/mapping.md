@@ -11,6 +11,12 @@
 
 ## Physical inputs
 
+### KD120 discovery (2026-11-29)
+
+Read-only HA registry inspection confirmed a paired C4-KD120 with an enabled MQTT event entity whose state was still `unknown`. Its event unique ID follows `<ieee>_control4_event`; discovery must not depend on IEEE/model attributes that arrive only with the first event. Both supported keypad models now use this registry match within the owning device.
+
+The uploaded `src/devices/kd120.ts` defines `Kd120 extends Kc120277`, reusing fitted-input wires 0–6 and the keypad LED implementation. Wires 7/8 are auxiliary inputs and remain excluded from Studio's plate. KD120 adds local load dimming and `button_position_N_behaviour`; its default behavior is toggle. Studio does not write those settings. The extension marks this model untested, so shared implementation is evidence for the protocol, not proof of physical LED assignments or completed hardware acceptance. KD277/KD240 variants remain outside Studio's supported model list.
+
 `DmxDevice.fire()` preserves the incoming wire as `action_button_id`. `sendEvent()` strips the `action_` prefix, producing `button_id` in the event. The extension publishes that payload to `control4/<ieee>/event`; its MQTT event entity exposes the same attributes.
 
 `kcButtonNumber()` uses these numbering options:

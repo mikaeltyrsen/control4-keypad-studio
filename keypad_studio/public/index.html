@@ -1,9 +1,9 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Control4 Keypad Studio</title><link rel="stylesheet" href="style.css"></head>
 <body><div class="shell">
-<main><div class="headline"><div><h1>Control4 Keypad Studio</h1></div><div class="actions"><span id="connectionBadge" class="chip">Checking connection</span><span id="draftStatus" class="draft-status" role="status" aria-live="polite">Opening keypad…</span><button class="btn primary" id="saveBtn" disabled>Apply automation</button></div></div>
+<main><div class="headline"><div><h1>Control4 Keypad Studio</h1></div><div class="actions"><span id="draftStatus" class="draft-status" role="status" aria-live="polite">Opening keypad…</span><button class="btn primary" id="saveBtn" disabled>Apply automation</button></div></div>
 <div class="notice" id="notice" role="status">Checking Home Assistant connection…</div>
-<div class="devicebar"><div class="device-meta"><label for="deviceSelect">Keypad</label><select id="deviceSelect" aria-label="Select keypad"></select><span id="deviceInfo">C4-KC120277 · Configurable buttons</span></div><button class="btn small" id="refreshBtn">Refresh devices</button></div>
+<div class="devicebar"><div class="device-meta"><label for="deviceSelect">Keypad</label><select id="deviceSelect" aria-label="Select keypad"></select><span id="deviceInfo">Configurable buttons</span></div><button class="btn small" id="refreshBtn">Refresh devices</button></div>
 <div class="tabs" aria-label="Workspace"><button class="active" data-view="studio">Overview</button><button data-view="events">Keypad setup</button><button data-view="automation">Automation</button></div>
 <div id="studioView" class="workgrid"><section class="card layout-card"><div class="card-head"><div><h2>Keypad</h2></div><span class="chip" id="layoutCount">6 inputs</span></div>
 <div class="hardware-summary"><span id="hardwareSummary"></span><button class="btn small" id="setupKeypad">Set up keypad</button></div>

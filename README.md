@@ -88,6 +88,8 @@ Public repository: [mikaeltyrsen/control4-keypad-studio](https://github.com/mika
 
 See [docs/mapping.md](docs/mapping.md) for evidence and the exact event/LED contracts.
 
+- Discovery supports Zigbee2MQTT C4-KC120277 keypads and C4-KD120 keypad dimmers, including their event entities before the first press. Update to 0.5.2 and click **Refresh devices** for newly paired KD120s. Other dimmer models are not included. The extension labels KD120 support untested; Studio still requires physical calibration and hardware acceptance testing.
+- KD120 uses the extension's KC keypad input/LED implementation with a separate local dimmer. Studio does not change its `button_position_N_behaviour` settings; a factory-configured button may also toggle the wired load. Configure that behavior separately in Zigbee2MQTT if needed.
 - The source's default `pairs` numbering merges raw wires 0/1, 2/3 and 4/5. Actual HA history confirms the first two pairs. Studio matches `button_id` rather than the ambiguous `button` string and does not change Zigbee2MQTT options.
 - The source provides 12 individually addressable LED slots and a separate **shared** backlight. It does not prove that each physical key has independent side and text slots. Per-key text control is therefore conditional on observed hardware capability. Unassigned channels are never sent to hardware.
 - Layouts fill six height units using single, double or triple-height caps, with an optional split down/up pair in the bottom unit. This covers all 37 manufacturer layouts and two to seven inputs. Down is on the left, up on the right. Geometry selects a stored physical mapping; unknown footprints remain unverified. Wire IDs 0–6 are accepted because the source supports seven board positions.

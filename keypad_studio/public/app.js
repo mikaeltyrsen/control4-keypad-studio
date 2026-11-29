@@ -25,7 +25,7 @@ function changed(){dirty=true;autosaver?.edit({draft,hash:configHash});$('#confi
 function draftStatus(state){if(state.ieee!==draft?.ieee)return;dirty=state.pending;const el=$('#draftStatus');el.textContent=state.conflict?'Conflicting edits':state.error?(state.browserSaved?'Saved in browser · retrying':'Not saved · retrying'):state.pending?'Saving…':'All changes saved';el.title=state.error||'Draft changes save automatically. Apply automation to update Home Assistant.';el.dataset.state=state.conflict||state.error?'error':state.pending?'pending':'saved';$('#draftConflict').hidden=!state.conflict;}
 function hasUnfinishedJSON(){return draft&&activeButtons(draft).some(b=>Object.values(b.actions).some(a=>a.kind==='custom'&&a.rawData!==undefined));}
 function updateSave(){$('#saveBtn').disabled=!connection.connected||!draft||jsonInvalid||hasUnfinishedJSON()||usedRows(draft)!==6||activeButtons(draft).some(b=>!b.verified||b.wire===null);}
-function status(s){connection={...connection,...s};$('#connectionBadge').textContent=s.connected?'HA API connected':s.preview?'Offline preview':'Disconnected';
+function status(s){connection={...connection,...s};
   if(!s.connected)cancelLearning();if(draft)renderMapping();$('#notice').hidden=!!s.connected;$('#notice').textContent=s.connected?'':s.preview?'Offline preview — settings work locally. Device discovery, live events and automation saving need a Home Assistant connection.':'Home Assistant is disconnected. Live verification and saving are unavailable.';updateSave();}
 function setView(next){if(next!=='events')cancelLearning();view=next;for(const v of ['studio','events','automation'])$(`#${v}View`).hidden=v!==next;$$('[data-view]').forEach(b=>b.classList.toggle('active',b.dataset.view===next));if(next==='events')renderMapping();}
 async function loadDevice(ieee){
@@ -41,8 +41,8 @@ async function refresh(){const data=await api('discover');devices=data.devices;e
   $('#deviceSelect').innerHTML=devices.length?devices.map(d=>`<option value="${esc(d.ieee)}">${esc(d.name)}</option>`).join(''):'<option>No supported keypads found</option>';
   if(draft&&devices.some(d=>d.ieee===draft.ieee))$('#deviceSelect').value=draft.ieee;
   else if(devices.length)await loadDevice(devices[0].ieee);
-  if(!devices.length&&!draft){draft=null;$('#editor').innerHTML='<p>No C4-KC120277 device was found in the MQTT device registry.</p>';$('#keyGrid').innerHTML='';updateSave();}}
-function render(){if(!draft)return;$('#deviceInfo').textContent=`C4-KC120277 · ${draft.ieee} · ${draft.eventEntity||'No Control4 event entity discovered'}`;
+  if(!devices.length&&!draft){draft=null;$('#editor').innerHTML='<p>No supported Control4 keypad was found in the MQTT device registry.</p>';$('#keyGrid').innerHTML='';updateSave();}}
+function render(){if(!draft)return;$('#deviceInfo').textContent=`${devices.find(d=>d.ieee===draft.ieee)?.model||draft.model||'C4-KC120277'} · ${draft.ieee} · ${draft.eventEntity||'No Control4 event entity discovered'}`;
   $('#automationName').textContent=`Keypad Studio · ${draft.name}`;renderKeys();renderEditor();renderMapping();updateSave();}
 function firstActiveIndex(){const b=activeButtons(draft)[0];return b?draft.buttons.findIndex(x=>x.id===b.id):-1;}
 function cap(b,part=''){
