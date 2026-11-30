@@ -128,6 +128,11 @@ export function editLayout(raw,op){
   else if(op.kind==='preset'){if(!PRESETS[op.name])throw new Error('Unknown layout.');tray.push(...board.splice(0));for(const type of PRESETS[op.name])board.push(make(type));}
   else if(op.kind==='clear')tray.push(...board.splice(0));
   else if(op.kind==='park'){const i=board.findIndex(p=>p.id===op.id);if(i<0)throw new Error('Button is not on the keypad.');tray.push(...board.splice(i,1));}
+  else if(op.kind==='delete'){
+    const source=board.some(p=>p.id===op.id)?board:tray,i=source.findIndex(p=>p.id===op.id);
+    if(i<0)throw new Error('Button was not found.');
+    const [piece]=source.splice(i,1);d.buttons=d.buttons.filter(b=>!piece.buttonIds.includes(b.id));
+  }
   else if(op.kind==='restore'){const i=tray.findIndex(p=>p.id===op.id);if(i<0)throw new Error('Button is not in the tray.');insert(tray.splice(i,1)[0],op.index);}
   else if(op.kind==='move'){const i=board.findIndex(p=>p.id===op.id);if(i<0)throw new Error('Button is not on the keypad.');const p=board[i];if(p.type==='split')throw new Error('The down/up pair stays at the bottom.');board.splice(i,1);insert(p,op.index>i?op.index-1:op.index);}
   else if(op.kind==='resize'){const p=board.find(p=>p.id===op.id);if(!p||p.type==='split'||!['single','double','triple'].includes(op.type))throw new Error('Resize a single, double or triple button.');p.type=op.type;}

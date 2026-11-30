@@ -1,3 +1,8 @@
+# 0.5.4
+
+- Delete buttons directly from the editor or tray, including both inputs of a split pair. Deletion removes the piece and its behavior settings while retaining keypad hardware calibration.
+- Keep the selected button stable when deleting a different tray item. Changes autosave; Apply automation updates Home Assistant as before.
+
 # 0.5.3
 
 - Fix adding buttons over LAN HTTP connections where the browser does not expose `crypto.randomUUID`. Generate compatible UUIDs using `crypto.getRandomValues` instead.

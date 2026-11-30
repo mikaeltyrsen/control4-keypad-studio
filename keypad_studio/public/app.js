@@ -64,22 +64,22 @@ function renderKeys(){
   $('#spaceCount').textContent=`${usedRows(draft)} of 6 height units filled`;
   $('#clearLayout').disabled=!draft.layout.pieces.length;
   $('#trayCount').textContent=`${draft.layout.parked.length} saved pieces`;
-  $('#trayItems').innerHTML=draft.layout.parked.length?draft.layout.parked.map(p=>`<div class="tray-piece"><button class="tray-grip" data-drag-tray="${p.id}" aria-label="Drag ${esc(p.buttonIds.map(id=>draft.buttons.find(b=>b.id===id).label).join(' / '))} from tray">⠿</button><span><strong>${esc(p.buttonIds.map(id=>draft.buttons.find(b=>b.id===id).label).join(' / '))}</strong><small>${TYPES[p.type].name}</small></span><button class="btn small" data-restore="${p.id}">Place</button></div>`).join(''):'<p class="muted smalltext">Drop a button here to keep its settings for later.</p>';
+  $('#trayItems').innerHTML=draft.layout.parked.length?draft.layout.parked.map(p=>`<div class="tray-piece"><button class="tray-grip" data-drag-tray="${p.id}" aria-label="Drag ${esc(p.buttonIds.map(id=>draft.buttons.find(b=>b.id===id).label).join(' / '))} from tray">⠿</button><span><strong>${esc(p.buttonIds.map(id=>draft.buttons.find(b=>b.id===id).label).join(' / '))}</strong><small>${TYPES[p.type].name}</small></span><button class="btn small" data-restore="${p.id}">Place</button><button class="btn small" data-delete-piece="${p.id}" aria-label="Delete ${esc(p.buttonIds.map(id=>draft.buttons.find(b=>b.id===id).label).join(' / '))}">${p.type==='split'?'Delete pair':'Delete'}</button></div>`).join(''):'<p class="muted smalltext">Drop a button here to keep its settings for later.</p>';
 }
 function changeLayout(op){
   if(jsonInvalid)throw new Error('Fix the custom JSON before changing the layout.');
-  draft=editLayout(draft,op);cancelLearning();
   const selectedId=draft.buttons[selected]?.id;
-  if(!activeButtons(draft).some(b=>b.id===selectedId))selected=firstActiveIndex();
+  draft=editLayout(draft,op);cancelLearning();
+  selected=activeButtons(draft).some(b=>b.id===selectedId)?draft.buttons.findIndex(b=>b.id===selectedId):firstActiveIndex();
   if(op.kind==='add'||op.kind==='restore'){const p=op.kind==='restore'?draft.layout.pieces.find(p=>p.id===op.id):draft.layout.pieces.find(p=>p.buttonIds.includes(draft.buttons.at(-1).id));selected=draft.buttons.findIndex(b=>b.id===p.buttonIds[0]);}
   changed();renderEditor();renderMapping();
-  const message=op.kind==='park'||op.kind==='clear'||op.kind==='preset'?'Layout updated. Previous buttons are safe in the tray.':'Layout updated. Each button uses the hardware mapping at its new position.';
+  const message=op.kind==='delete'?'Button deleted.':op.kind==='park'||op.kind==='clear'||op.kind==='preset'?'Layout updated. Previous buttons are safe in the tray.':'Layout updated. Each button uses the hardware mapping at its new position.';
   $('#layoutStatus').textContent=message;toast(message);
 }
 function selectKey(i){if(jsonInvalid)throw new Error('Fix the custom JSON data before changing keys.');selected=i;renderKeys();renderEditor();}
 function entityOptions(current,emptyLabel='Choose an entity…'){const list=[...entities];if(current&&!list.some(e=>e.id===current))list.push({id:current,name:current});return `<option value="">${emptyLabel}</option>`+list.map(e=>`<option value="${esc(e.id)}" ${e.id===current?'selected':''}>${esc(e.name)} · ${esc(e.id)}</option>`).join('');}
 function renderEditor(){if(!draft)return;const b=draft.buttons[selected];if(!b){$('#editorTitle').textContent='Button setup';$('#editor').innerHTML='<div class="empty-editor"><h3>Build your layout</h3><p>Drag a button onto the plate, or select a shape above.</p></div>';return;}const a=b.actions[gesture],piece=pieceFor(draft,b.id),position=draft.layout.pieces.findIndex(p=>p.id===piece.id);$('#editorTitle').textContent=`${b.label} setup`;
-  $('#editor').innerHTML=`<div class="field"><label for="labelInput">Button label</label><input id="labelInput" maxlength="48" value="${esc(b.label)}"></div><div class="piece-settings"><div class="field"><label for="buttonSize">Button size</label>${piece.type==='split'?'<div class="size-note">Split down/up · bottom position</div>':`<select id="buttonSize">${['single','double','triple'].map(t=>`<option value="${t}" ${piece.type===t?'selected':''}>${TYPES[t].name} height</option>`).join('')}</select>`}</div><div class="piece-actions"><button class="btn small" id="moveUp" aria-label="Move button up" ${position===0||piece.type==='split'?'disabled':''}>↑</button><button class="btn small" id="moveDown" aria-label="Move button down" ${piece.type==='split'||position===draft.layout.pieces.length-1||draft.layout.pieces[position+1]?.type==='split'?'disabled':''}>↓</button><button class="btn small" id="parkPiece">Move to tray</button></div></div>
+  $('#editor').innerHTML=`<div class="field"><label for="labelInput">Button label</label><input id="labelInput" maxlength="48" value="${esc(b.label)}"></div><div class="piece-settings"><div class="field"><label for="buttonSize">Button size</label>${piece.type==='split'?'<div class="size-note">Split down/up · bottom position</div>':`<select id="buttonSize">${['single','double','triple'].map(t=>`<option value="${t}" ${piece.type===t?'selected':''}>${TYPES[t].name} height</option>`).join('')}</select>`}</div><div class="piece-actions"><button class="btn small" id="moveUp" aria-label="Move button up" ${position===0||piece.type==='split'?'disabled':''}>↑</button><button class="btn small" id="moveDown" aria-label="Move button down" ${piece.type==='split'||position===draft.layout.pieces.length-1||draft.layout.pieces[position+1]?.type==='split'?'disabled':''}>↓</button><button class="btn small" id="parkPiece">Move to tray</button><button class="btn small" id="deletePiece">${piece.type==='split'?'Delete pair':'Delete button'}</button></div></div>
   <div class="section"><div class="section-title"><strong>Press actions</strong><span>${waitsForTapCount(b)?'Single tap waits for double/triple':'Single tap responds on release'}</span></div><div class="press-tabs">${Object.entries(gestures).map(([g,name])=>`<button data-gesture="${g}" class="${g===gesture?'active':''}" aria-pressed="${g===gesture}">${name}</button>`).join('')}</div>
   <div class="field actionfield"><label for="actionKind">${gestures[gesture]} action${gesture==='hold'?' · each hold report':''}</label><select id="actionKind">${Object.entries(kinds).map(([k,n])=>`<option value="${k}" ${a.kind===k?'selected':''}>${n}</option>`).join('')}</select></div>
   ${a.kind!=='none'?`<div class="section-title targettitle"><strong>Targets</strong></div><div id="targets">${a.targets.map(id=>`<div class="target-row"><span>${esc(entities.find(e=>e.id===id)?.name||id)}<small>${esc(id)}</small></span><button class="remove" data-remove="${esc(id)}" aria-label="Remove ${esc(id)}">×</button></div>`).join('')}</div><div class="field actionfield"><label for="addTarget">Add target</label><select id="addTarget">${entityOptions('')}</select></div>`:''}
@@ -93,6 +93,7 @@ function renderEditor(){if(!draft)return;const b=draft.buttons[selected];if(!b){
   $('#moveUp').onclick=()=>run(()=>changeLayout({kind:'move',id:piece.id,index:position-1}));
   $('#moveDown').onclick=()=>run(()=>changeLayout({kind:'move',id:piece.id,index:position+2}));
   $('#parkPiece').onclick=()=>run(()=>changeLayout({kind:'park',id:piece.id}));
+  $('#deletePiece').onclick=()=>run(()=>changeLayout({kind:'delete',id:piece.id}));
   $$('[data-gesture]').forEach(btn=>btn.onclick=()=>run(()=>{if(jsonInvalid)throw new Error('Fix the custom JSON first.');gesture=btn.dataset.gesture;renderEditor();}));
   $('#actionKind').onchange=e=>{a.kind=e.target.value;if(a.kind!=='custom')delete a.rawData;jsonInvalid=false;changed();renderEditor();};
   const add=id=>{if(!entities.some(entity=>entity.id===id))throw new Error('Choose an entity from Home Assistant.');if(!a.targets.includes(id))a.targets.push(id);changed();renderEditor();};
@@ -167,7 +168,7 @@ $('#palette').innerHTML=Object.entries(TYPES).map(([type,t])=>`<button class="pa
 $('#palette').onclick=e=>{if(suppressClick)return;const button=e.target.closest('[data-add-type]');if(button)run(()=>changeLayout({kind:'add',type:button.dataset.addType}));};
 $$('[data-preview-light]').forEach(button=>button.onclick=()=>{const mode=button.dataset.previewLight;$('.keypad-wrap').dataset.light=mode;$$('[data-preview-light]').forEach(b=>b.setAttribute('aria-pressed',String(b===button)));});
 $('#clearLayout').onclick=()=>run(()=>changeLayout({kind:'clear'}));
-$('#trayItems').onclick=e=>{if(suppressClick)return;const b=e.target.closest('[data-restore]');if(b)run(()=>changeLayout({kind:'restore',id:b.dataset.restore}));};
+$('#trayItems').onclick=e=>{if(suppressClick)return;const b=e.target.closest('[data-restore],[data-delete-piece]');if(b)run(()=>changeLayout(b.hasAttribute('data-delete-piece')?{kind:'delete',id:b.dataset.deletePiece}:{kind:'restore',id:b.dataset.restore}));};
 $('#deviceSelect').onchange=e=>run(async()=>{const ieee=e.target.value;if(dirty)await saveDraft().catch(error);await loadDevice(ieee);});
 $('#refreshBtn').onclick=()=>run(refresh);
 $('#clearEvents').onclick=()=>{events=[];$('#eventLog').textContent='Event log cleared.';};
@@ -201,7 +202,7 @@ document.addEventListener('pointerdown',e=>{
   if(!source||e.button!==0||!draft)return;
   if(jsonInvalid){error(new Error('Fix the custom JSON before changing the layout.'));return;}
   const piece=source.dataset.dragPiece?draft.layout.pieces.find(p=>p.id===source.dataset.dragPiece):null;
-  if(piece?.type==='split'){toast('The down/up pair stays at the bottom. Use Move to tray to remove it.');return;}
+  if(piece?.type==='split'){toast('The down/up pair stays at the bottom. Use Move to tray or Delete pair to remove it.');return;}
   drag={source,pointerId:e.pointerId,x:e.clientX,y:e.clientY,started:false,op:source.dataset.dragType?{kind:'add',type:source.dataset.dragType}:source.dataset.dragTray?{kind:'restore',id:source.dataset.dragTray}:{kind:'move',id:source.dataset.dragPiece}};
   source.setPointerCapture(e.pointerId);
 });

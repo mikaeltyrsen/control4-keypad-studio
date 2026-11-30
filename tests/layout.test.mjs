@@ -7,6 +7,29 @@ function learn(d){physicalPositions(d).forEach((p,i)=>setPositionBinding(d,p.key
 const configured=()=>{const d=learn(createDraft(device));d.buttons.forEach((b,i)=>b.actions.single={kind:'toggle',targets:[`light.test_${i}`],data:{}});return d;};
 const assignLED=(d,key,name,slot)=>{const m=positionBinding(d,key);m[name]={slot,confirmed:true};setPositionBinding(d,key,m);};
 
+test('delete removes a fitted button and its settings without erasing hardware calibration',()=>{
+  const original=configured(),piece=original.layout.pieces[2];
+  const d=editLayout(original,{kind:'delete',id:piece.id});
+  assert.equal(d.layout.pieces.length,5);assert.equal(d.layout.parked.length,0);
+  assert.deepEqual(d.buttons,original.buttons.filter(b=>!piece.buttonIds.includes(b.id)));
+  assert.deepEqual(d.hardware,original.hardware);assert.equal(original.buttons.length,6);
+  assert.deepEqual(normalizeDraft(JSON.parse(JSON.stringify(d))),d);
+  assert.throws(()=>compile(d),/Fill all six/);
+  assert.throws(()=>editLayout(d,{kind:'delete',id:piece.id}),/not found/);
+});
+test('delete works directly in the tray and removes both inputs of a split piece',()=>{
+  let d=editLayout(configured(),{kind:'clear'});
+  d=editLayout(d,{kind:'add',type:'split'});
+  const pair=d.layout.pieces[0],hardware=structuredClone(d.hardware);
+  d=editLayout(d,{kind:'delete',id:pair.id});
+  assert.equal(d.layout.pieces.length,0);assert.equal(d.buttons.length,6);
+  assert.ok(pair.buttonIds.every(id=>!d.buttons.some(b=>b.id===id)));
+  for(const piece of [...d.layout.parked])d=editLayout(d,{kind:'delete',id:piece.id});
+  assert.equal(d.buttons.length,0);assert.equal(d.layout.parked.length,0);
+  assert.deepEqual(d.hardware,hardware);assert.deepEqual(layoutErrors(d),[]);
+  d=editLayout(d,{kind:'add',type:'double'});assert.equal(d.buttons.length,1);
+});
+
 test('HTTP browser without randomUUID can drop caps and preserve existing settings',()=>{
   const descriptor=Object.getOwnPropertyDescriptor(globalThis,'crypto');
   const getRandomValues=globalThis.crypto.getRandomValues.bind(globalThis.crypto);
