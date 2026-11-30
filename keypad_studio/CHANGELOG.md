@@ -1,3 +1,9 @@
+# 0.5.5
+
+- Preview the entire proposed keypad arrangement while dragging, with muted button labels and a full-size gray landing placeholder.
+- Preview palette additions, tray restores and moves to the tray using the same layout rules as the drop. Invalid placements never change the layout; Escape or releasing outside cancels.
+- Use the upper/lower half of a button to place before/after it, keeping drop targets stable during preview.
+
 # 0.5.4
 
 - Delete buttons directly from the editor or tray, including both inputs of a split pair. Deletion removes the piece and its behavior settings while retaining keypad hardware calibration.

@@ -1,5 +1,5 @@
 name: Control4 Keypad Studio
-version: "0.5.4"
+version: "0.5.5"
 slug: control4_keypad_studio
 url: https://github.com/mikaeltyrsen/control4-keypad-studio
 description: Configurable keycap layouts, independent actions and calibrated LED outputs.

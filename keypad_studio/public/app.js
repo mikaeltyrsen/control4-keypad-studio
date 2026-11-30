@@ -1,5 +1,6 @@
 import {DraftAutosave} from './autosave.mjs';
 import {enhanceSelects} from './selects.js';
+import {previewLayout} from './drag-preview.mjs';
 import {TYPES,normalizeDraft,activeButtons,usedRows,pieceFor,editLayout,ALL_POSITIONS,physicalPositions,positionName,positionBinding,setPositionBinding,learnPosition,waitsForTapCount} from './layout.mjs';
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -197,6 +198,24 @@ window.addEventListener('pagehide',()=>autosaver?.flushAll());
 window.addEventListener('online',()=>autosaver?.flushAll());
 // Pointer dragging works with mouse, pen and touch; palette buttons and arrow controls
 // offer the same operations without dragging. Only grips capture pointer input.
+function clearDragPreview(){
+  $('#keyGrid').classList.remove('drop-preview-active');
+  $('#keyGrid .drop-preview')?.remove();
+}
+function showDragPreview(operation){
+  const key=JSON.stringify(operation);if(drag.previewKey===key)return;
+  drag.previewKey=key;clearDragPreview();drag.dropOp=null;
+  if(!operation){drag.ghost.textContent='Drag onto the keypad';$('#layoutStatus').textContent='Drag onto the keypad to preview placement.';return;}
+  const preview=previewLayout(draft,operation);
+  drag.ghost.textContent=preview.error||'Release to place';
+  if(preview.error){$('#layoutStatus').textContent=preview.error;return;}
+  drag.dropOp=operation;
+  const overlay=document.createElement('div');overlay.className='drop-preview';overlay.setAttribute('aria-hidden','true');
+  overlay.innerHTML=preview.pieces.map(p=>`<div class="preview-piece ${p.moving?'preview-landing':''} ${p.type==='split'?'preview-split':''}" style="grid-row:${p.row} / span ${p.rows}">${p.labels.map(label=>`<span>${esc(label)}</span>`).join('')}${p.moving?'<small>Drop here</small>':''}</div>`).join('');
+  $('#keyGrid').append(overlay);$('#keyGrid').classList.add('drop-preview-active');
+  const landing=preview.pieces.find(p=>p.moving);
+  $('#layoutStatus').textContent=landing?`Release to place ${landing.labels.join(' / ')} at row ${landing.row}${landing.rows>1?'–'+(landing.row+landing.rows-1):''}.`:'Release to move to tray.';
+}
 document.addEventListener('pointerdown',e=>{
   const source=e.target.closest('[data-drag-type],[data-drag-piece],[data-drag-tray]');
   if(!source||e.button!==0||!draft)return;
@@ -214,18 +233,25 @@ document.addEventListener('pointermove',e=>{
   $$('.drop-hover').forEach(el=>el.classList.remove('drop-hover'));
   const hit=document.elementFromPoint(e.clientX,e.clientY);
   drag.target=hit?.closest('[data-drop-index],.layout-piece,[data-drop-tray]');
-  if(drag.target?.matches('.layout-piece'))drag.target=drag.target.querySelector('[data-drop-index]');
+  if(drag.target?.matches('.layout-piece')){
+    const rect=drag.target.getBoundingClientRect();
+    drag.target=drag.target.querySelector(e.clientY<rect.top+rect.height/2?'.insert-target:not(.after)':'.insert-target.after');
+  }
   drag.target?.classList.add('drop-hover');
+  showDragPreview(!drag.target?null:drag.target.hasAttribute('data-drop-tray')
+    ?(drag.op.kind==='move'?{kind:'park',id:drag.op.id}:null)
+    :{...drag.op,index:Number(drag.target.dataset.dropIndex)});
   if(e.clientY>window.innerHeight-65)window.scrollBy(0,12);else if(e.clientY<65)window.scrollBy(0,-12);
 },{passive:false});
 function finishDrag(cancel=false){
   if(!drag)return;const current=drag;drag=null;
   if(current.source.hasPointerCapture(current.pointerId))current.source.releasePointerCapture(current.pointerId);
   current.ghost?.remove();document.body.classList.remove('layout-dragging');$$('.drop-hover').forEach(el=>el.classList.remove('drop-hover'));
+  clearDragPreview();
   if(!current.started)return;
   suppressClick=true;setTimeout(()=>suppressClick=false,0);
-  if(cancel||!current.target)return;
-  run(()=>{if(current.target.hasAttribute('data-drop-tray')){if(current.op.kind==='move')changeLayout({kind:'park',id:current.op.id});else toast('The tray stores buttons already on your keypad.');}else changeLayout({...current.op,index:Number(current.target.dataset.dropIndex)});});
+  if(cancel||!current.dropOp){$('#layoutStatus').textContent='Layout unchanged.';return;}
+  run(()=>changeLayout(current.dropOp));
 }
 document.addEventListener('pointerup',()=>finishDrag());
 document.addEventListener('pointercancel',()=>finishDrag(true));
