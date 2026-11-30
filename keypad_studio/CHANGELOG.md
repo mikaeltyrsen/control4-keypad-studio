@@ -1,3 +1,8 @@
+# 0.5.3
+
+- Fix adding buttons over LAN HTTP connections where the browser does not expose `crypto.randomUUID`. Generate compatible UUIDs using `crypto.getRandomValues` instead.
+- Preserve existing button identities and settings; no draft migration is needed.
+
 # 0.5.2
 
 - Discover C4-KD120 keypad dimmers alongside C4-KC120277 keypads, display the actual model and accept their fitted-input events.

@@ -7,6 +7,25 @@ function learn(d){physicalPositions(d).forEach((p,i)=>setPositionBinding(d,p.key
 const configured=()=>{const d=learn(createDraft(device));d.buttons.forEach((b,i)=>b.actions.single={kind:'toggle',targets:[`light.test_${i}`],data:{}});return d;};
 const assignLED=(d,key,name,slot)=>{const m=positionBinding(d,key);m[name]={slot,confirmed:true};setPositionBinding(d,key,m);};
 
+test('HTTP browser without randomUUID can drop caps and preserve existing settings',()=>{
+  const descriptor=Object.getOwnPropertyDescriptor(globalThis,'crypto');
+  const getRandomValues=globalThis.crypto.getRandomValues.bind(globalThis.crypto);
+  Object.defineProperty(globalThis,'crypto',{configurable:true,value:{getRandomValues}});
+  try{
+    const original=configured();
+    let d=editLayout(original,{kind:'clear'});
+    for(const type of ['double','single','split'])d=editLayout(d,{kind:'add',type});
+    assert.deepEqual(d.layout.pieces.map(p=>p.type),['double','single','split']);
+    assert.equal(activeButtons(d).length,4);
+    assert.deepEqual(d.buttons.slice(0,6),original.buttons);
+    assert.deepEqual(d.hardware,original.hardware);
+    const ids=[...d.buttons.map(b=>b.id),...[...d.layout.pieces,...d.layout.parked].map(p=>p.id)];
+    assert.equal(new Set(ids).size,ids.length);
+    for(const id of ids)assert.match(id,/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    assert.deepEqual(normalizeDraft(JSON.parse(JSON.stringify(d))),d);
+  }finally{Object.defineProperty(globalThis,'crypto',descriptor);}
+});
+
 test('Relax moves to destination wire for every gesture, with colors following and slots staying put',()=>{
   const d=configured(),id=d.layout.pieces[0].id;
   d.buttons[0].label='Relax';

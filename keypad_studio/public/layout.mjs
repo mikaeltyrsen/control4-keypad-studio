@@ -10,7 +10,14 @@ export const TYPES = {single:{name:'Single',rows:1,inputs:1},double:{name:'Doubl
 export const PRESETS = {six:['single','single','single','single','single','single'],three:['double','double','double'],two:['triple','triple'],reference:['double','single','single','single','split'],seven:['single','single','single','single','single','split']};
 export const channel=()=>({watch:'',on:'#a7d95a',off:'#182312',brightness:75,offBrightness:15});
 export function newButton(id,label){return {id,label,actions:Object.fromEntries(Object.keys(GESTURES).map(g=>[g,{kind:'none',targets:[],data:{},step:10}])),side:channel(),text:{...channel(),on:'#4c6450',brightness:100}};}
-const uid=()=>globalThis.crypto.randomUUID();
+function uid(){
+  if(typeof globalThis.crypto.randomUUID==='function')return globalThis.crypto.randomUUID();
+  // LAN HTTP pages lack randomUUID, but still provide getRandomValues.
+  const bytes=globalThis.crypto.getRandomValues(new Uint8Array(16));
+  bytes[6]=(bytes[6]&0x0f)|0x40;bytes[8]=(bytes[8]&0x3f)|0x80;
+  const hex=Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
+  return `${hex.slice(0,8)}-${hex.slice(8,12)}-${hex.slice(12,16)}-${hex.slice(16,20)}-${hex.slice(20)}`;
+}
 export function normalizeDraft(raw){
   const d=structuredClone(raw);
   if(d?.version===1){
